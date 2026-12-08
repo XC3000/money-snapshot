@@ -15,19 +15,29 @@ async function ProfileContent() {
     redirect("/login");
   }
 
-  const [profileRes, categoriesRes] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("display_name")
-      .eq("user_id", user.id)
-      .maybeSingle(),
-    supabase
-      .from("categories")
-      .select("id, name, kind, icon, color, is_default")
-      .eq("user_id", user.id)
-      .order("is_default", { ascending: false })
-      .order("name", { ascending: true }),
-  ]);
+  const [profileRes, categoriesRes, txCatsRes, budgetCatsRes] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("display_name")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("categories")
+        .select("id, name, kind, icon, color, is_default")
+        .eq("user_id", user.id)
+        .order("is_default", { ascending: false })
+        .order("name", { ascending: true }),
+      supabase
+        .from("transactions")
+        .select("category_id")
+        .eq("user_id", user.id)
+        .not("category_id", "is", null),
+      supabase
+        .from("budgets")
+        .select("category_id")
+        .eq("user_id", user.id),
+    ]);
 
   const displayName =
     !profileRes.error && profileRes.data ? profileRes.data.display_name : null;
@@ -35,11 +45,26 @@ async function ProfileContent() {
   const categories: CategoryRecord[] =
     !categoriesRes.error && categoriesRes.data ? categoriesRes.data : [];
 
+  const categoryUsage: Record<string, number> = {};
+  for (const row of txCatsRes.data ?? []) {
+    if (row.category_id) {
+      categoryUsage[row.category_id] =
+        (categoryUsage[row.category_id] ?? 0) + 1;
+    }
+  }
+  for (const row of budgetCatsRes.data ?? []) {
+    if (row.category_id) {
+      categoryUsage[row.category_id] =
+        (categoryUsage[row.category_id] ?? 0) + 1;
+    }
+  }
+
   return (
     <ProfilePhase1Panel
       email={user.email ?? "Authenticated user"}
       displayName={displayName}
       initialCategories={categories}
+      categoryUsage={categoryUsage}
     />
   );
 }

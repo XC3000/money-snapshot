@@ -219,6 +219,38 @@ export async function deleteCategoryAction(
     return { ok: false, error: "You must be signed in." };
   }
 
+  const [txCountRes, budgetCountRes] = await Promise.all([
+    supabase
+      .from("transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("category_id", categoryId),
+    supabase
+      .from("budgets")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("category_id", categoryId),
+  ]);
+
+  if (txCountRes.error || budgetCountRes.error) {
+    return {
+      ok: false,
+      error:
+        txCountRes.error?.message ??
+        budgetCountRes.error?.message ??
+        "Could not verify category usage.",
+    };
+  }
+
+  const linkedCount =
+    (txCountRes.count ?? 0) + (budgetCountRes.count ?? 0);
+  if (linkedCount > 0) {
+    return {
+      ok: false,
+      error: `Cannot delete this category because it has ${linkedCount} linked ${linkedCount === 1 ? "item" : "items"}.`,
+    };
+  }
+
   const { error } = await supabase
     .from("categories")
     .delete()

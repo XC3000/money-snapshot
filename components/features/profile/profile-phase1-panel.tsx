@@ -31,6 +31,13 @@ import { createClient } from "@/lib/supabase/client";
 import type { CategoryKind, CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Panel, Segmented } from "@/components/ui/fields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,6 +59,7 @@ interface ProfilePhase1PanelProps {
   email: string;
   displayName?: string | null;
   initialCategories?: CategoryRecord[];
+  categoryUsage?: Record<string, number>;
 }
 
 function resolvePaletteDefault(
@@ -68,6 +76,7 @@ export function ProfilePhase1Panel({
   email,
   displayName,
   initialCategories = [],
+  categoryUsage = {},
 }: ProfilePhase1PanelProps) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -89,6 +98,8 @@ export function ProfilePhase1Panel({
   const [catIcon, setCatIcon] = useState<string>("tag");
   const [addingCategory, setAddingCategory] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteCat, setConfirmDeleteCat] =
+    useState<CategoryRecord | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -226,20 +237,27 @@ export function ProfilePhase1Panel({
     return true;
   }
 
-  async function handleDeleteCategory(category: CategoryRecord) {
-    setDeletingId(category.id);
-    const previous = categories;
-    setCategories((prev) => prev.filter((c) => c.id !== category.id));
-    removeCategoryLocal(category.id);
+  function handleRequestDeleteCategory(category: CategoryRecord) {
+    if ((categoryUsage[category.id] ?? 0) > 0) {
+      return;
+    }
+    setConfirmDeleteCat(category);
+  }
 
+  async function handleConfirmDeleteCategory() {
+    const category = confirmDeleteCat;
+    if (!category) return;
+
+    setDeletingId(category.id);
     try {
       const res = await deleteCategoryAction(category.id);
       if (!res.ok) {
-        setCategories(previous);
-        addCategoryLocal(category);
         toast.error(res.error ?? "Could not delete category.");
         return;
       }
+      setCategories((prev) => prev.filter((c) => c.id !== category.id));
+      removeCategoryLocal(category.id);
+      setConfirmDeleteCat(null);
       toast.success(`Removed "${category.name}"`);
       router.refresh();
     } finally {
@@ -423,19 +441,105 @@ export function ProfilePhase1Panel({
           <CategoryPillGroup
             title="Expense"
             categories={expenseCategories}
+            categoryUsage={categoryUsage}
             deletingId={deletingId}
             onUpdate={handleUpdateCategory}
-            onDelete={handleDeleteCategory}
+            onRequestDelete={handleRequestDeleteCategory}
           />
           <CategoryPillGroup
             title="Income"
             categories={incomeCategories}
+            categoryUsage={categoryUsage}
             deletingId={deletingId}
             onUpdate={handleUpdateCategory}
-            onDelete={handleDeleteCategory}
+            onRequestDelete={handleRequestDeleteCategory}
           />
         </div>
       </Panel>
+
+      <Dialog
+        open={Boolean(confirmDeleteCat)}
+        onOpenChange={(open) => {
+          if (!open && !deletingId) setConfirmDeleteCat(null);
+        }}
+      >
+        <DialogContent
+          open={Boolean(confirmDeleteCat)}
+          closeLabel="Cancel category deletion"
+          className="max-w-sm"
+        >
+          {confirmDeleteCat ? (
+            <ConfirmDeleteCategoryBody
+              category={confirmDeleteCat}
+              isDeleting={deletingId === confirmDeleteCat.id}
+              onCancel={() => setConfirmDeleteCat(null)}
+              onConfirm={handleConfirmDeleteCategory}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function ConfirmDeleteCategoryBody({
+  category,
+  isDeleting,
+  onCancel,
+  onConfirm,
+}: {
+  category: CategoryRecord;
+  isDeleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dotColor = resolveCategoryColor(category.color, category.icon);
+  const Icon = getCategoryIcon(category.icon);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle className="font-heading text-lg font-semibold">
+          Delete category?
+        </DialogTitle>
+        <DialogDescription>
+          This removes the category from your {category.kind} list. This action
+          cannot be undone.
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-muted/40 px-3.5 py-2.5 text-sm font-medium">
+        <span
+          className="flex size-7 shrink-0 items-center justify-center rounded-lg"
+          style={{
+            background: `color-mix(in oklch, ${dotColor} 20%, transparent)`,
+            color: dotColor,
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="size-4" />
+        </span>
+        <span className="truncate">{category.name}</span>
+      </div>
+
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isDeleting}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          isLoading={isDeleting}
+          onClick={onConfirm}
+        >
+          Delete category
+        </Button>
+      </div>
     </div>
   );
 }
@@ -443,12 +547,14 @@ export function ProfilePhase1Panel({
 function CategoryPillGroup({
   title,
   categories,
+  categoryUsage,
   deletingId,
   onUpdate,
-  onDelete,
+  onRequestDelete,
 }: {
   title: string;
   categories: CategoryRecord[];
+  categoryUsage: Record<string, number>;
   deletingId: string | null;
   onUpdate: (input: {
     id: string;
@@ -456,7 +562,7 @@ function CategoryPillGroup({
     color: (typeof CATEGORY_PALETTE)[number];
     icon: string;
   }) => Promise<boolean>;
-  onDelete: (cat: CategoryRecord) => void;
+  onRequestDelete: (cat: CategoryRecord) => void;
 }) {
   return (
     <div className="flex flex-col gap-2.5">
@@ -470,9 +576,10 @@ function CategoryPillGroup({
               key={cat.id}
               category={cat}
               index={idx}
+              usageCount={categoryUsage[cat.id] ?? 0}
               isDeleting={deletingId === cat.id}
               onUpdate={onUpdate}
-              onDelete={() => onDelete(cat)}
+              onRequestDelete={() => onRequestDelete(cat)}
             />
           ))}
         </ul>
@@ -484,12 +591,14 @@ function CategoryPillGroup({
 function EditableCategoryPill({
   category,
   index,
+  usageCount,
   isDeleting,
   onUpdate,
-  onDelete,
+  onRequestDelete,
 }: {
   category: CategoryRecord;
   index: number;
+  usageCount: number;
   isDeleting: boolean;
   onUpdate: (input: {
     id: string;
@@ -497,7 +606,7 @@ function EditableCategoryPill({
     color: (typeof CATEGORY_PALETTE)[number];
     icon: string;
   }) => Promise<boolean>;
-  onDelete: () => void;
+  onRequestDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draftName, setDraftName] = useState(category.name);
@@ -626,10 +735,19 @@ function EditableCategoryPill({
 
       <button
         type="button"
-        disabled={isDeleting}
-        onClick={onDelete}
-        aria-label={`Delete ${category.name}`}
-        className="press flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+        disabled={usageCount > 0 || isDeleting}
+        onClick={onRequestDelete}
+        title={
+          usageCount > 0
+            ? `Cannot delete: ${usageCount} linked ${usageCount === 1 ? "item" : "items"}`
+            : `Delete ${category.name}`
+        }
+        aria-label={
+          usageCount > 0
+            ? `Cannot delete ${category.name} (${usageCount} linked ${usageCount === 1 ? "item" : "items"})`
+            : `Delete ${category.name}`
+        }
+        className="press flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
       >
         {isDeleting ? (
           <Loader2 className="size-3 animate-spin" aria-hidden="true" />
