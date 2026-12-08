@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
 import { DailySpendChartCard } from "./daily-spend-chart-card";
 import { DailySpendingCalendar } from "./daily-spending-calendar";
-import { SelectedDayPanel } from "./selected-day-panel";
+import { SelectedDayPanel, SelectedDaySheet } from "./selected-day-panel";
 import { TopDriversCard } from "./top-drivers-card";
 import { WhereItWentCard } from "./where-it-went-card";
 
@@ -94,6 +94,26 @@ function MonthViewContent({
   const [selectedDay, setSelectedDay] = useState<number>(
     monthContext.defaultSelectedDay,
   );
+  const [isDaySheetOpen, setIsDaySheetOpen] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setIsDaySheetOpen(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  function handleSelectDay(day: number) {
+    setSelectedDay(day);
+    if (
+      typeof window !== "undefined" &&
+      !window.matchMedia("(min-width: 1024px)").matches
+    ) {
+      setIsDaySheetOpen(true);
+    }
+  }
 
   useEffect(() => {
     setTransactions(initialTransactions);
@@ -248,18 +268,20 @@ function MonthViewContent({
             selectedDay={safeSelectedDay}
             todayIso={todayIso}
             disabled={isNavigating}
-            onSelectDay={setSelectedDay}
+            onSelectDay={handleSelectDay}
             onPrevMonth={() => onNavigate(monthContext.prevMonthKey, "prev")}
             onNextMonth={() => onNavigate(monthContext.nextMonthKey, "next")}
           />
 
-          <SelectedDayPanel
-            dateIso={selectedCell.dateIso}
-            transactions={selectedDayTransactions}
-            daySpent={selectedCell.spent}
-            dayIncome={selectedCell.income}
-            disabled={isNavigating}
-          />
+          <div className="hidden lg:block">
+            <SelectedDayPanel
+              dateIso={selectedCell.dateIso}
+              transactions={selectedDayTransactions}
+              daySpent={selectedCell.spent}
+              dayIncome={selectedCell.income}
+              disabled={isNavigating}
+            />
+          </div>
         </div>
 
         <WhereItWentCard
@@ -276,7 +298,7 @@ function MonthViewContent({
             cells={metrics.dailyCells}
             dailyAverage={metrics.dailyAverage}
             selectedDay={safeSelectedDay}
-            onSelectDay={setSelectedDay}
+            onSelectDay={handleSelectDay}
           />
 
           <TopDriversCard
@@ -286,6 +308,15 @@ function MonthViewContent({
           />
         </div>
       </div>
+
+      <SelectedDaySheet
+        open={isDaySheetOpen}
+        onOpenChange={setIsDaySheetOpen}
+        dateIso={selectedCell.dateIso}
+        transactions={selectedDayTransactions}
+        daySpent={selectedCell.spent}
+        dayIncome={selectedCell.income}
+      />
     </div>
   );
 }

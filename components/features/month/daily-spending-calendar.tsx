@@ -134,7 +134,7 @@ export function DailySpendingCalendar({
                 aria-label={`${cell.dateIso}${hasSpend ? `, ${formatINRCompact(cell.spent)} spent` : ", no spending"}`}
                 style={tierStyle(cell.intensityTier)}
                 className={cn(
-                  "press flex min-h-14 flex-col justify-between rounded-xl border p-1.5 text-left transition-shadow focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed sm:min-h-16 sm:rounded-2xl sm:p-2",
+                  "press flex min-h-14 flex-col justify-between rounded-xl border p-1 text-left transition-shadow focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed sm:min-h-16 sm:rounded-2xl sm:p-2",
                   hasSpend
                     ? "border-transparent"
                     : "border-dashed border-border/75 hover:border-border",
@@ -161,7 +161,7 @@ export function DailySpendingCalendar({
                 </span>
 
                 {hasSpend ? (
-                  <span className="truncate font-mono text-[10px] font-semibold text-foreground tabular-nums sm:text-[11px]">
+                  <span className="truncate font-mono text-[9.5px] font-semibold tracking-tight text-foreground tabular-nums sm:text-[11px] sm:tracking-normal">
                     {formatINRCompact(cell.spent)}
                   </span>
                 ) : (
