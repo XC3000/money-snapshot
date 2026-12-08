@@ -83,14 +83,16 @@ export function Panel({
   return (
     <section
       className={cn(
-        "flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 text-card-foreground",
+        "flex w-full min-w-0 flex-col gap-4 rounded-3xl border border-border bg-card p-5 text-card-foreground",
         className,
       )}
     >
       {(title || action) && (
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           {title ? (
-            <h2 className="font-heading text-base font-semibold">{title}</h2>
+            <h2 className="min-w-0 font-heading text-base font-semibold">
+              {title}
+            </h2>
           ) : null}
           {action}
         </div>

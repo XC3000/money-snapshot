@@ -148,7 +148,7 @@ function MonthViewContent({
     metrics.transactionsByDay[safeSelectedDay] ?? [];
 
   return (
-    <div className="flex flex-col gap-5" aria-busy={isNavigating}>
+    <div className="flex w-full min-w-0 flex-col gap-5" aria-busy={isNavigating}>
       <PageHeader
         eyebrow="Month view"
         title={monthContext.monthTitle}
@@ -237,11 +237,11 @@ function MonthViewContent({
 
       <div
         className={cn(
-          "flex flex-col gap-5 transition-opacity duration-150",
+          "flex w-full min-w-0 flex-col gap-5 transition-opacity duration-150",
           isNavigating && "pointer-events-none opacity-55 select-none",
         )}
       >
-        <div className="grid items-stretch gap-4 lg:grid-cols-[1.55fr_1fr]">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1.55fr_1fr]">
           <DailySpendingCalendar
             cells={metrics.dailyCells}
             firstWeekdayOffset={monthContext.firstWeekdayOffset}
@@ -270,7 +270,7 @@ function MonthViewContent({
           prevMonthShort={monthContext.prevMonthShort}
         />
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <DailySpendChartCard
             monthShort={monthContext.monthShort}
             cells={metrics.dailyCells}

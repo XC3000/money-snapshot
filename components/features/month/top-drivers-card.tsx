@@ -31,7 +31,7 @@ export function TopDriversCard({
           label="Top spend driver view"
           value={tab}
           onChange={setTab}
-          className="w-44"
+          className="w-full sm:w-44"
           options={[
             { value: "largest", label: "Largest" },
             { value: "frequent", label: "Frequent" },

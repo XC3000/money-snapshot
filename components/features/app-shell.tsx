@@ -156,7 +156,7 @@ function ShellInner({
   }, [openNew, openQuickExpense]);
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh w-full overflow-x-clip">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-card focus:px-3 focus:py-2"
@@ -251,7 +251,7 @@ function ShellInner({
 
         <main
           id="main"
-          className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-32 md:px-8 lg:pb-12"
+          className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pt-6 pb-32 md:px-8 lg:pb-12"
         >
           {children}
         </main>

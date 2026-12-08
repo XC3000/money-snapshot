@@ -55,7 +55,7 @@ export function WhereItWentCard({
               <li key={item.categoryId}>
                 <Link
                   href={href}
-                  className="group flex flex-col gap-2 rounded-xl p-1 -m-1 transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  className="group flex flex-col gap-2 rounded-xl py-1 transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -99,7 +99,7 @@ export function WhereItWentCard({
                         </span>
                       ) : null}
 
-                      <span className="min-w-[5.25rem] text-right font-semibold text-foreground tabular-nums">
+                      <span className="min-w-[4.5rem] text-right font-semibold text-foreground tabular-nums">
                         {formatINR(item.amount)}
                       </span>
                     </span>
