@@ -69,7 +69,7 @@ function SheetContent({
                 className={cn(
                   side === "bottom"
                     ? "fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-3xl border-t border-border bg-card p-6 pb-8 text-card-foreground shadow-xl outline-none"
-                    : "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-border bg-card text-card-foreground shadow-xl outline-none sm:max-w-md",
+                    : "fixed inset-y-0 right-0 z-50 flex w-[80%] flex-col rounded-l-2xl border-l border-border bg-card text-card-foreground shadow-2xl outline-none sm:w-full sm:max-w-md sm:rounded-none",
                   className,
                 )}
               />

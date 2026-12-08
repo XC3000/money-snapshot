@@ -70,7 +70,7 @@ function DayTransactionsBody({
       }}
     >
       {transactions.map((tx) => (
-        <TransactionListRow key={tx.id} tx={tx} showDelete />
+        <TransactionListRow key={tx.id} tx={tx} />
       ))}
     </ul>
   );

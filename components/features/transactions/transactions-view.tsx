@@ -627,7 +627,6 @@ export function TransactionsView({
             groups={groups}
             todayIso={todayIso}
             showMonthInHeader={isAllTime}
-            showDelete
             recentCommitId={recentCommitId}
           />
 

@@ -101,7 +101,6 @@ export function RecentTransactionsPanel({
           groups={groups}
           todayIso={todayIso}
           showMonthInHeader
-          showDelete
           recentCommitId={recentCommitId}
         />
       )}
