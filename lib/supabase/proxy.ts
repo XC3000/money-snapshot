@@ -26,6 +26,9 @@ const PUBLIC_PATHS = new Set([
   "/auth/forgot-password",
   "/auth/update-password",
   "/instruments",
+  "/offline",
+  "/manifest.webmanifest",
+  "/sw.js",
 ]);
 
 function isPublicPath(pathname: string): boolean {
