@@ -29,6 +29,7 @@ import {
   QuickAddProvider,
   useQuickAdd,
 } from "@/components/features/transactions/quick-add-provider";
+import { GlobalDeleteTransactionDialog } from "@/components/features/transactions/delete-transaction-dialog";
 import { QuickExpenseModal } from "@/components/features/transactions/quick-expense/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
 import { createClient } from "@/lib/supabase/client";
@@ -100,6 +101,7 @@ export function AppNavigationShell({
         </ShellInner>
         <GlobalTransactionSheet />
         <QuickExpenseModal />
+        <GlobalDeleteTransactionDialog />
       </QuickAddProvider>
     </MotionConfig>
   );

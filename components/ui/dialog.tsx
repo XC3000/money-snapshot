@@ -17,6 +17,8 @@ interface DialogContentProps {
   children: React.ReactNode;
   className?: string;
   closeLabel?: string;
+  /** Render above an already-open Sheet/Dialog (`z-[60]` instead of `z-50`). */
+  elevated?: boolean;
 }
 
 function DialogContent({
@@ -24,8 +26,10 @@ function DialogContent({
   children,
   className,
   closeLabel = "Close dialog",
+  elevated = false,
 }: DialogContentProps) {
   const prefersReducedMotion = useReducedMotion();
+  const zClass = elevated ? "z-[60]" : "z-50";
 
   return (
     <AnimatePresence>
@@ -38,7 +42,10 @@ function DialogContent({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={VAULT_REDUCED_TRANSITION}
-                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs"
+                className={cn(
+                  "fixed inset-0 bg-black/40 backdrop-blur-xs",
+                  zClass,
+                )}
               />
             }
           />
@@ -66,7 +73,8 @@ function DialogContent({
                     : VAULT_SHEET_SPRING
                 }
                 className={cn(
-                  "fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-xl outline-none",
+                  "fixed top-1/2 left-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-xl outline-none",
+                  zClass,
                   className,
                 )}
               />

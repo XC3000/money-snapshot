@@ -30,6 +30,11 @@ export interface QuickExpenseDefaults {
   date?: string;
 }
 
+export interface DeleteTransactionRequest {
+  transaction: TransactionRecord;
+  onConfirmed?: () => void;
+}
+
 interface QuickAddContextValue {
   accounts: AccountRecord[];
   categories: CategoryRecord[];
@@ -43,6 +48,12 @@ interface QuickAddContextValue {
   closeQuickExpense: () => void;
   editing: TransactionRecord | null;
   defaultKind: TransactionKind;
+  deleteRequest: DeleteTransactionRequest | null;
+  requestDeleteTransaction: (
+    tx: TransactionRecord,
+    onConfirmed?: () => void,
+  ) => void;
+  clearDeleteTransaction: () => void;
   addCategoryLocal: (category: CategoryRecord) => void;
   updateCategoryLocal: (category: CategoryRecord) => void;
   removeCategoryLocal: (categoryId: string) => void;
@@ -70,6 +81,8 @@ export function QuickAddProvider({
     useState<QuickExpenseDefaults>({});
   const [editing, setEditing] = useState<TransactionRecord | null>(null);
   const [defaultKind, setDefaultKind] = useState<TransactionKind>("expense");
+  const [deleteRequest, setDeleteRequest] =
+    useState<DeleteTransactionRequest | null>(null);
 
   const listenersRef = useRef(new Set<Listener>());
 
@@ -110,6 +123,17 @@ export function QuickAddProvider({
 
   const closeQuickExpense = useCallback(() => {
     setIsQuickExpenseOpen(false);
+  }, []);
+
+  const requestDeleteTransaction = useCallback(
+    (transaction: TransactionRecord, onConfirmed?: () => void) => {
+      setDeleteRequest({ transaction, onConfirmed });
+    },
+    [],
+  );
+
+  const clearDeleteTransaction = useCallback(() => {
+    setDeleteRequest(null);
   }, []);
 
   const addCategoryLocal = useCallback((category: CategoryRecord) => {
@@ -157,6 +181,9 @@ export function QuickAddProvider({
       closeQuickExpense,
       editing,
       defaultKind,
+      deleteRequest,
+      requestDeleteTransaction,
+      clearDeleteTransaction,
       addCategoryLocal,
       updateCategoryLocal,
       removeCategoryLocal,
@@ -176,6 +203,9 @@ export function QuickAddProvider({
       closeQuickExpense,
       editing,
       defaultKind,
+      deleteRequest,
+      requestDeleteTransaction,
+      clearDeleteTransaction,
       addCategoryLocal,
       updateCategoryLocal,
       removeCategoryLocal,

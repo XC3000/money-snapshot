@@ -11,11 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  deleteTransactionAction,
-  restoreTransactionAction,
-  saveTransactionAction,
-} from "@/lib/actions/transactions";
+import { saveTransactionAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
 import type { TransactionKind, TransactionRecord } from "@/lib/types/finance";
 import { saveTransactionSchema } from "@/lib/validation/transactions";
@@ -73,6 +69,7 @@ function TransactionForm({
     categories,
     addCategoryLocal,
     emitTransactionEvent,
+    requestDeleteTransaction,
   } = useQuickAdd();
 
   const activeAccounts = useMemo(
@@ -274,39 +271,9 @@ function TransactionForm({
     }
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     if (!editing) return;
-    const deletedTx = editing;
-    emitTransactionEvent({ type: "delete", transaction: deletedTx });
-    onDone();
-
-    const res = await deleteTransactionAction(deletedTx.id);
-    if (!res.ok) {
-      emitTransactionEvent({ type: "restore", transaction: deletedTx });
-      toast.error(res.error ?? "Could not delete transaction.");
-      return;
-    }
-
-    router.refresh();
-    toast("Transaction deleted", {
-      duration: 5000,
-      action: {
-        label: "Undo",
-        onClick: async () => {
-          const restored = await restoreTransactionAction(deletedTx);
-          if (restored.ok && restored.transaction) {
-            emitTransactionEvent({
-              type: "restore",
-              transaction: restored.transaction,
-            });
-            toast.success("Transaction restored");
-            router.refresh();
-          } else {
-            toast.error(restored.error ?? "Could not restore transaction.");
-          }
-        },
-      },
-    });
+    requestDeleteTransaction(editing, () => onDone());
   }
 
   return (

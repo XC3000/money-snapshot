@@ -1,13 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeftRight, Trash2 } from "lucide-react";
-import { toast } from "sonner";
-import {
-  deleteTransactionAction,
-  restoreTransactionAction,
-} from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { VAULT_REDUCED_TRANSITION } from "@/lib/motion";
@@ -26,9 +20,8 @@ export function TransactionListRow({
   showDelete?: boolean;
   isNew?: boolean;
 }) {
-  const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
-  const { categories, accounts, openEdit, emitTransactionEvent } =
+  const { categories, accounts, openEdit, requestDeleteTransaction } =
     useQuickAdd();
 
   const categoryIndex = categories.findIndex((c) => c.id === tx.category_id);
@@ -55,35 +48,8 @@ export function TransactionListRow({
     { day: "numeric", month: "short" },
   );
 
-  async function handleDelete() {
-    emitTransactionEvent({ type: "delete", transaction: tx });
-    const res = await deleteTransactionAction(tx.id);
-    if (!res.ok) {
-      emitTransactionEvent({ type: "restore", transaction: tx });
-      toast.error(res.error ?? "Could not delete transaction.");
-      return;
-    }
-
-    router.refresh();
-    toast("Transaction deleted", {
-      duration: 5000,
-      action: {
-        label: "Undo",
-        onClick: async () => {
-          const restored = await restoreTransactionAction(tx);
-          if (restored.ok && restored.transaction) {
-            emitTransactionEvent({
-              type: "restore",
-              transaction: restored.transaction,
-            });
-            toast.success("Transaction restored");
-            router.refresh();
-          } else {
-            toast.error(restored.error ?? "Could not restore transaction.");
-          }
-        },
-      },
-    });
+  function handleDelete() {
+    requestDeleteTransaction(tx);
   }
 
   return (
