@@ -42,15 +42,17 @@ export function SelectedDayPanel({
           </span>
         </span>
       }
-      className="rounded-3xl"
+      className="h-full rounded-3xl"
       action={
         <button
           type="button"
           onClick={openQuickExpense}
-          className="press inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          aria-label="Quick add expense"
+          title="Quick add expense"
+          className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <Zap className="size-3.5 text-expense" aria-hidden="true" />
-          Quick expense
+          <span>Quick</span>
         </button>
       }
     >
@@ -62,7 +64,7 @@ export function SelectedDayPanel({
           </span>
         </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-x-6 divide-y divide-border md:grid-cols-2 md:divide-y-0">
+        <ul className="flex flex-col divide-y divide-border">
           {transactions.map((tx) => (
             <TransactionListRow key={tx.id} tx={tx} showDelete />
           ))}

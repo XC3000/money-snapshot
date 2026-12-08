@@ -187,22 +187,24 @@ function MonthViewContent({
         </button>
       </div>
 
-      <DailySpendingCalendar
-        cells={metrics.dailyCells}
-        firstWeekdayOffset={monthContext.firstWeekdayOffset}
-        selectedDay={safeSelectedDay}
-        todayIso={todayIso}
-        onSelectDay={setSelectedDay}
-        onPrevMonth={() => goToMonth(monthContext.prevMonthKey)}
-        onNextMonth={() => goToMonth(monthContext.nextMonthKey)}
-      />
+      <div className="grid items-stretch gap-4 lg:grid-cols-[1.55fr_1fr]">
+        <DailySpendingCalendar
+          cells={metrics.dailyCells}
+          firstWeekdayOffset={monthContext.firstWeekdayOffset}
+          selectedDay={safeSelectedDay}
+          todayIso={todayIso}
+          onSelectDay={setSelectedDay}
+          onPrevMonth={() => goToMonth(monthContext.prevMonthKey)}
+          onNextMonth={() => goToMonth(monthContext.nextMonthKey)}
+        />
 
-      <SelectedDayPanel
-        dateIso={selectedCell.dateIso}
-        transactions={selectedDayTransactions}
-        daySpent={selectedCell.spent}
-        dayIncome={selectedCell.income}
-      />
+        <SelectedDayPanel
+          dateIso={selectedCell.dateIso}
+          transactions={selectedDayTransactions}
+          daySpent={selectedCell.spent}
+          dayIncome={selectedCell.income}
+        />
+      </div>
 
       <WhereItWentCard
         totalSpent={metrics.summary.spent}

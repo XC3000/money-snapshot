@@ -71,7 +71,7 @@ export function DailySpendingCalendar({
   return (
     <Panel
       title="Daily spending"
-      className="rounded-3xl"
+      className="h-full rounded-3xl"
       action={
         <div
           className="flex items-center gap-1.5 text-xs text-muted-foreground"
@@ -167,7 +167,7 @@ export function DailySpendingCalendar({
           })}
         </div>
 
-        <p className="pt-1 text-xs text-muted-foreground">
+        <p className="pt-1 text-xs text-muted-foreground lg:hidden">
           Swipe left or right to change month, or tap any day to inspect transactions.
         </p>
       </div>
