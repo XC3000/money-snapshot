@@ -8,8 +8,6 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Loader2,
-  Plus,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,7 +17,6 @@ import {
   saveTransactionAction,
 } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
-import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import type { TransactionKind, TransactionRecord } from "@/lib/types/finance";
 import { saveTransactionSchema } from "@/lib/validation/transactions";
 import { Button } from "@/components/ui/button";
@@ -35,6 +32,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { CategoryCombobox } from "./category-combobox";
 import { useQuickAdd } from "./quick-add-provider";
 
 function todayISO() {
@@ -139,10 +137,22 @@ function TransactionForm({
       ? ""
       : kindCategories.some((c) => c.id === categoryId)
         ? categoryId
-        : (kindCategories[0]?.id ?? "");
+        : "";
 
   const willCreateNewCategory =
     kind !== "transfer" && trimmedCustom.length > 0 && !matchingPreset;
+
+  function handleKindChange(nextKind: TransactionKind) {
+    setKind(nextKind);
+    if (nextKind === "transfer") return;
+    const targetCategoryKind = nextKind === "income" ? "income" : "expense";
+    const stillValid = categories.some(
+      (c) => c.id === categoryId && c.kind === targetCategoryKind,
+    );
+    if (!stillValid) {
+      setCategoryId("");
+    }
+  }
 
   const accent =
     kind === "income"
@@ -314,7 +324,7 @@ function TransactionForm({
         <Segmented<TransactionKind>
           label="Transaction type"
           value={kind}
-          onChange={setKind}
+          onChange={handleKindChange}
           options={[
             {
               value: "expense",
@@ -437,76 +447,23 @@ function TransactionForm({
             </div>
           ) : null
         ) : (
-          <fieldset className="flex flex-col gap-2.5">
-            <legend className="mb-1 text-sm font-medium">Category</legend>
-            <div className="flex flex-wrap gap-2">
-              {kindCategories.map((c, idx) => {
-                const active = c.id === effectiveCategoryId;
-                const dotColor = resolveCategoryColor(c.color, c.icon, idx);
-                const CatIcon = getCategoryIcon(c.icon);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setCategoryId(c.id);
-                      setCustomCategory("");
-                    }}
-                    className="press flex items-center gap-2 rounded-full border border-border px-3 py-1.5 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:border-transparent aria-pressed:text-foreground"
-                    style={
-                      active
-                        ? {
-                            background: `color-mix(in oklch, ${dotColor} 28%, transparent)`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <CatIcon
-                      className="size-3.5 shrink-0"
-                      style={{ color: dotColor }}
-                      aria-hidden="true"
-                    />
-                    {c.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-col gap-1.5 pt-1">
-              <Label
-                htmlFor="tx-custom-cat"
-                className="text-xs text-muted-foreground"
-              >
-                Or type a custom category
-              </Label>
-              <div className="relative">
-                <Input
-                  id="tx-custom-cat"
-                  value={customCategory}
-                  maxLength={30}
-                  onChange={(e) => setCustomCategory(e.target.value)}
-                  placeholder="e.g. Coffee, Pet Care, Side Hustle…"
-                  className="h-10 pr-9"
-                />
-                <Plus
-                  className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </div>
-              {willCreateNewCategory ? (
-                <p className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
-                  <Sparkles className="size-3.5" aria-hidden="true" />
-                  Will auto-add &ldquo;{trimmedCustom}&rdquo; as a new{" "}
-                  {kind === "income" ? "income" : "expense"} category
-                </p>
-              ) : matchingPreset ? (
-                <p className="text-xs text-muted-foreground">
-                  Matches preset category &ldquo;{matchingPreset.name}&rdquo;
-                </p>
-              ) : null}
-            </div>
-          </fieldset>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="tx-category">Category</Label>
+            <CategoryCombobox
+              id="tx-category"
+              kind={kind === "income" ? "income" : "expense"}
+              categories={kindCategories}
+              selectedCategoryId={effectiveCategoryId}
+              customCategoryName={customCategory}
+              onChange={({
+                categoryId: nextId,
+                customCategoryName: nextCustom,
+              }) => {
+                setCategoryId(nextId);
+                setCustomCategory(nextCustom);
+              }}
+            />
+          </div>
         )}
 
         <div className="flex flex-col gap-2">

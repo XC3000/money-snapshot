@@ -146,7 +146,7 @@ export async function updateCategoryAction(
     return { ok: false, error: "You must be signed in." };
   }
 
-  const { id, name, color, icon } = parsed.data;
+  const { id, name, kind, color, icon } = parsed.data;
 
   const { data: target, error: targetError } = await supabase
     .from("categories")
@@ -162,11 +162,38 @@ export async function updateCategoryAction(
     };
   }
 
+  const nextKind = kind ?? target.kind;
+
+  if (nextKind !== target.kind) {
+    const [txCountRes, budgetCountRes] = await Promise.all([
+      supabase
+        .from("transactions")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .eq("category_id", id),
+      supabase
+        .from("budgets")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .eq("category_id", id),
+    ]);
+
+    const linkedCount =
+      (txCountRes.count ?? 0) + (budgetCountRes.count ?? 0);
+    if (linkedCount > 0) {
+      return {
+        ok: false,
+        error:
+          "Cannot change category type while transactions or budgets use it.",
+      };
+    }
+  }
+
   const { data: siblings, error: siblingsError } = await supabase
     .from("categories")
     .select("id, name")
     .eq("user_id", user.id)
-    .eq("kind", target.kind);
+    .eq("kind", nextKind);
 
   if (siblingsError) {
     return { ok: false, error: siblingsError.message };
@@ -179,13 +206,13 @@ export async function updateCategoryAction(
   if (duplicate) {
     return {
       ok: false,
-      error: `"${duplicate.name}" already exists in ${target.kind} categories.`,
+      error: `"${duplicate.name}" already exists in ${nextKind} categories.`,
     };
   }
 
   const { data: updated, error: updateError } = await supabase
     .from("categories")
-    .update({ name, color, icon })
+    .update({ name, kind: nextKind, color, icon })
     .eq("id", id)
     .eq("user_id", user.id)
     .select("id, name, kind, icon, color, is_default")

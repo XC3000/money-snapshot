@@ -1,57 +1,120 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Pipette, Search } from "lucide-react";
 import {
   CATEGORY_ICON_GROUPS,
   CATEGORY_ICON_OPTIONS,
-  CATEGORY_PALETTE,
-  getCategoryIcon,
   type CategoryIconGroup,
 } from "@/lib/format/icons";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 
-export function CategoryColorSwatches({
+const DEFAULT_FALLBACK_HEX = "#0E6B53";
+
+/**
+ * Resolves any CSS color string (hex, var(--token), oklch(...)) to a 6-digit
+ * uppercase hex string so <input type="color"> initializes to the rendered hue.
+ */
+export function resolveCssColorToHex(
+  cssColor?: string | null,
+  fallbackHex = DEFAULT_FALLBACK_HEX,
+): string {
+  if (!cssColor) return fallbackHex;
+  const trimmed = cssColor.trim();
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  if (typeof document === "undefined") {
+    return fallbackHex;
+  }
+
+  try {
+    const probe = document.createElement("span");
+    probe.style.color = trimmed;
+    probe.style.display = "none";
+    document.body.appendChild(probe);
+    const computed = getComputedStyle(probe).color;
+    probe.remove();
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return fallbackHex;
+    ctx.fillStyle = computed;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    const toHex = (n: number) => n.toString(16).padStart(2, "0").toUpperCase();
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  } catch {
+    return fallbackHex;
+  }
+}
+
+export function CategoryColorPicker({
   value,
   onChange,
-  size = "md",
 }: {
   value: string;
-  onChange: (color: string) => void;
-  size?: "sm" | "md";
+  onChange: (hexColor: string) => void;
 }) {
+  const [hexText, setHexText] = useState(value.toUpperCase());
+
+  useEffect(() => {
+    setHexText(value.toUpperCase());
+  }, [value]);
+
+  function handleHexInputChange(raw: string) {
+    const normalized = raw.startsWith("#") ? raw : `#${raw}`;
+    setHexText(normalized.toUpperCase());
+    if (/^#[0-9a-f]{6}$/i.test(normalized)) {
+      onChange(normalized.toUpperCase());
+    }
+  }
+
+  function handleHexBlur() {
+    if (/^#[0-9a-f]{6}$/i.test(hexText)) {
+      onChange(hexText.toUpperCase());
+    } else {
+      setHexText(value.toUpperCase());
+    }
+  }
+
   return (
-    <div
-      role="radiogroup"
-      aria-label="Category color"
-      className="grid max-w-56 grid-cols-8 gap-1.5"
-    >
-      {CATEGORY_PALETTE.map((swatch, idx) => {
-        const selected = value === swatch;
-        return (
-          <button
-            key={swatch}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            aria-label={`Color ${idx + 1}`}
-            onClick={() => onChange(swatch)}
-            className={cn(
-              "press rounded-full transition-transform focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-              size === "sm" ? "size-5" : "size-6",
-              selected &&
-                "ring-2 ring-foreground ring-offset-2 ring-offset-card",
-            )}
-            style={{ background: swatch }}
-          />
-        );
-      })}
+    <div className="flex items-center gap-2.5">
+      <label
+        className="press relative flex h-10 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-input shadow-2xs focus-within:ring-3 focus-within:ring-ring/50"
+        style={{ backgroundColor: value }}
+        title="Pick custom color"
+      >
+        <input
+          type="color"
+          aria-label="Category color picker"
+          value={/^#[0-9a-f]{6}$/i.test(value) ? value : DEFAULT_FALLBACK_HEX}
+          onChange={(e) => {
+            const next = e.target.value.toUpperCase();
+            setHexText(next);
+            onChange(next);
+          }}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+        <Pipette
+          className="pointer-events-none size-4 text-white drop-shadow-xs"
+          aria-hidden="true"
+        />
+      </label>
+
+      <Input
+        type="text"
+        value={hexText}
+        maxLength={7}
+        aria-label="Hex color code"
+        placeholder="#0E6B53"
+        onChange={(e) => handleHexInputChange(e.target.value)}
+        onBlur={handleHexBlur}
+        className="h-10 flex-1 font-mono text-sm uppercase"
+      />
     </div>
   );
 }
@@ -94,7 +157,7 @@ export function CategoryIconGrid({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={`Search ${CATEGORY_ICON_OPTIONS.length} icons (chai, shirt, taxi…)`}
           aria-label="Search category icons"
-          className="h-8 pl-8 text-xs"
+          className="h-9 pl-8 text-xs"
         />
       </div>
 
@@ -107,7 +170,7 @@ export function CategoryIconGrid({
               type="button"
               onClick={() => setGroup(g.id)}
               className={cn(
-                "press shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors",
+                "press shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
                 active
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-muted-foreground hover:text-foreground",
@@ -120,14 +183,14 @@ export function CategoryIconGrid({
       </div>
 
       {filtered.length === 0 ? (
-        <p className="py-4 text-center text-xs text-muted-foreground">
+        <p className="py-6 text-center text-xs text-muted-foreground">
           No icons matched &ldquo;{query.trim()}&rdquo;.
         </p>
       ) : (
         <div
           role="radiogroup"
           aria-label="Category icon"
-          className="grid max-h-48 grid-cols-6 gap-1.5 overflow-y-auto p-0.5"
+          className="grid max-h-52 grid-cols-7 gap-1.5 overflow-y-auto p-0.5 sm:grid-cols-8"
         >
           {filtered.map((opt) => {
             const Icon = opt.icon;
@@ -161,54 +224,5 @@ export function CategoryIconGrid({
         </div>
       )}
     </div>
-  );
-}
-
-export function CategoryIconPickerPopover({
-  value,
-  accentColor,
-  onChange,
-}: {
-  value: string;
-  accentColor: string;
-  onChange: (iconKey: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const SelectedIcon = getCategoryIcon(value);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        aria-label="Choose category icon"
-        title="Choose icon"
-        className="press flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-sm text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <span
-          className="flex size-6 items-center justify-center rounded-md"
-          style={{
-            background: `color-mix(in oklch, ${accentColor} 20%, transparent)`,
-            color: accentColor,
-          }}
-          aria-hidden="true"
-        >
-          <SelectedIcon className="size-3.5" />
-        </span>
-        <ChevronDown
-          className="size-3.5 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </PopoverTrigger>
-
-      <PopoverContent align="start" sideOffset={6} className="w-76 rounded-2xl p-3">
-        <CategoryIconGrid
-          value={value}
-          accentColor={accentColor}
-          onSelect={(iconKey) => {
-            onChange(iconKey);
-            setOpen(false);
-          }}
-        />
-      </PopoverContent>
-    </Popover>
   );
 }

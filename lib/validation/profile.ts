@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CATEGORY_ICON_MAP, CATEGORY_PALETTE } from "@/lib/format/icons";
+import { CATEGORY_ICON_MAP } from "@/lib/format/icons";
 
 export const updateProfileNameSchema = z.object({
   displayName: z
@@ -19,6 +19,17 @@ const categoryIconSchema = z
     "Pick a valid icon.",
   );
 
+const categoryColorSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) =>
+      /^#[0-9a-fA-F]{6}$/.test(value) ||
+      /^var\(--[a-z0-9-]+\)$/i.test(value) ||
+      /^oklch\([^)]+\)$/i.test(value),
+    "Pick a valid color.",
+  );
+
 export const createCategorySchema = z.object({
   name: z
     .string()
@@ -26,7 +37,7 @@ export const createCategorySchema = z.object({
     .min(1, "Enter a category name.")
     .max(30, "Category name must be 30 characters or fewer."),
   kind: z.enum(["expense", "income"]),
-  color: z.enum(CATEGORY_PALETTE),
+  color: categoryColorSchema,
   icon: categoryIconSchema.default("tag"),
 });
 
@@ -37,7 +48,8 @@ export const updateCategorySchema = z.object({
     .trim()
     .min(1, "Enter a category name.")
     .max(30, "Category name must be 30 characters or fewer."),
-  color: z.enum(CATEGORY_PALETTE),
+  kind: z.enum(["expense", "income"]).optional(),
+  color: categoryColorSchema,
   icon: categoryIconSchema,
 });
 
