@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { formatLocalDateISO } from "@/lib/analytics/dashboard";
 import { parseMonthParam } from "@/lib/analytics/month";
 import { getCachedTransactionsMonth } from "@/lib/data/finance-cache";
+import { getRequestNow } from "@/lib/data/request-time";
 import { requireAuthSession } from "@/lib/supabase/auth-context";
 import { createClient } from "@/lib/supabase/server";
 import { TransactionsView } from "@/components/features/transactions/transactions-view";
@@ -27,15 +28,16 @@ async function TransactionsData({
 }: {
   searchParams: Promise<TransactionsSearchParams>;
 }) {
-  const [params, session] = await Promise.all([
+  const [params, session, nowMs] = await Promise.all([
     searchParams,
     requireAuthSession(),
+    getRequestNow(),
   ]);
   const currentPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const isAllTime =
     params.scope === "all" || Boolean(params.from || params.to);
 
-  const now = new Date();
+  const now = new Date(nowMs);
   const todayIso = formatLocalDateISO(now);
   const monthContext = parseMonthParam(params.month, now);
 

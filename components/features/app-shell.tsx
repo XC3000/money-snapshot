@@ -33,6 +33,8 @@ import { GlobalChangeCategoryDialog } from "@/components/features/transactions/c
 import { GlobalDeleteTransactionDialog } from "@/components/features/transactions/delete-transaction-dialog";
 import { QuickExpenseModal } from "@/components/features/transactions/quick-expense/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
+import { BackgroundRefresh } from "@/components/features/navigation/background-refresh";
+import { NavPendingIndicator } from "@/components/features/navigation/nav-pending-indicator";
 import { createClient } from "@/lib/supabase/client";
 import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
@@ -104,6 +106,7 @@ export function AppNavigationShell({
         <QuickExpenseModal />
         <GlobalDeleteTransactionDialog />
         <GlobalChangeCategoryDialog />
+        <BackgroundRefresh />
       </QuickAddProvider>
     </MotionConfig>
   );
@@ -224,6 +227,7 @@ function ShellInner({
                   aria-hidden="true"
                 />
                 {item.label}
+                <NavPendingIndicator variant="sidebar" />
               </Link>
             );
           })}
@@ -297,7 +301,7 @@ function ShellInner({
                   prefetch={true}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "press flex flex-col items-center gap-1 py-2.5 text-xs font-medium text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                    "press relative flex flex-col items-center gap-1 py-2.5 text-xs font-medium text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
                     active && "text-primary",
                   )}
                 >
@@ -310,6 +314,7 @@ function ShellInner({
                     <item.icon className="size-5" aria-hidden="true" />
                   </span>
                   {item.short}
+                  <NavPendingIndicator variant="tab" />
                 </Link>
               </li>
             );

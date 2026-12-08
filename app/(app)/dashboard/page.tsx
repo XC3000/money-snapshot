@@ -6,6 +6,7 @@ import {
   getCachedDashboardTransactions,
   getCachedShellData,
 } from "@/lib/data/finance-cache";
+import { getRequestNow } from "@/lib/data/request-time";
 import { IncomeVsExpenseCard } from "@/components/features/dashboard/income-vs-expense-card";
 import { MonthAtAGlanceCard } from "@/components/features/dashboard/month-at-a-glance-card";
 import { RecentTransactionsPanel } from "@/components/features/dashboard/recent-transactions-panel";
@@ -21,8 +22,11 @@ import {
 } from "@/lib/analytics/dashboard";
 
 async function DashboardOverview() {
-  const session = await requireAuthSession();
-  const now = new Date();
+  const [session, nowMs] = await Promise.all([
+    requireAuthSession(),
+    getRequestNow(),
+  ]);
+  const now = new Date(nowMs);
   const todayIso = formatLocalDateISO(now);
   const sixMonthsStartIso = getSixMonthWindowStartISO(now);
 

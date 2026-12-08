@@ -4,6 +4,7 @@ import {
   getCachedMonthTransactions,
   getCachedShellData,
 } from "@/lib/data/finance-cache";
+import { getRequestNow } from "@/lib/data/request-time";
 import { MonthView } from "@/components/features/month/month-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatLocalDateISO } from "@/lib/analytics/dashboard";
@@ -14,12 +15,13 @@ async function MonthOverview({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
-  const [params, session] = await Promise.all([
+  const [params, session, nowMs] = await Promise.all([
     searchParams,
     requireAuthSession(),
+    getRequestNow(),
   ]);
 
-  const now = new Date();
+  const now = new Date(nowMs);
   const todayIso = formatLocalDateISO(now);
   const monthContext = parseMonthParam(params.month, now);
 

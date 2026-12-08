@@ -68,7 +68,14 @@ interface QuickAddContextValue {
   removeCategoryLocal: (categoryId: string) => void;
   emitTransactionEvent: (event: OptimisticTransactionEvent) => void;
   subscribeTransactionEvents: (listener: Listener) => () => void;
+  /** True while any editor, sheet or confirm dialog is open. */
+  isBusy: boolean;
+  /** True while an optimistic write has not yet committed or rolled back. */
+  hasPendingWrites: () => boolean;
 }
+
+/** Safety net: an optimistic write that never settles stops blocking after this. */
+const PENDING_WRITE_TIMEOUT_MS = 20_000;
 
 const QuickAddContext = createContext<QuickAddContextValue | null>(null);
 
@@ -96,6 +103,7 @@ export function QuickAddProvider({
     useState<CategoryChangeRequest | null>(null);
 
   const listenersRef = useRef(new Set<Listener>());
+  const pendingWritesRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     setAccounts(initialAccounts);
@@ -177,6 +185,13 @@ export function QuickAddProvider({
 
   const emitTransactionEvent = useCallback(
     (event: OptimisticTransactionEvent) => {
+      if (event.tempId) {
+        if (event.type === "upsert_optimistic") {
+          pendingWritesRef.current.set(event.tempId, Date.now());
+        } else if (event.type === "commit" || event.type === "rollback") {
+          pendingWritesRef.current.delete(event.tempId);
+        }
+      }
       listenersRef.current.forEach((listener) => listener(event));
     },
     [],
@@ -188,6 +203,22 @@ export function QuickAddProvider({
       listenersRef.current.delete(listener);
     };
   }, []);
+
+  const hasPendingWrites = useCallback(() => {
+    const now = Date.now();
+    for (const [id, startedAt] of pendingWritesRef.current) {
+      if (now - startedAt > PENDING_WRITE_TIMEOUT_MS) {
+        pendingWritesRef.current.delete(id);
+      }
+    }
+    return pendingWritesRef.current.size > 0;
+  }, []);
+
+  const isBusy =
+    isOpen ||
+    isQuickExpenseOpen ||
+    deleteRequest !== null ||
+    categoryChangeRequest !== null;
 
   const value = useMemo<QuickAddContextValue>(
     () => ({
@@ -214,6 +245,8 @@ export function QuickAddProvider({
       removeCategoryLocal,
       emitTransactionEvent,
       subscribeTransactionEvents,
+      isBusy,
+      hasPendingWrites,
     }),
     [
       accounts,
@@ -239,6 +272,8 @@ export function QuickAddProvider({
       removeCategoryLocal,
       emitTransactionEvent,
       subscribeTransactionEvents,
+      isBusy,
+      hasPendingWrites,
     ],
   );
 
