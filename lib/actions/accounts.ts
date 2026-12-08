@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { updateTag } from "next/cache";
+import { userTags } from "@/lib/data/cache-tags";
 import { createClient } from "@/lib/supabase/server";
 import type { AccountRecord } from "@/lib/types/finance";
 import {
@@ -60,9 +61,8 @@ export async function saveAccountAction(
       .eq("id", data.id)
       .maybeSingle();
 
-    revalidatePath("/accounts");
-    revalidatePath("/dashboard");
-    revalidatePath("/transactions");
+    updateTag(userTags.accounts(user.id));
+    updateTag(userTags.shell(user.id));
 
     return {
       ok: true,
@@ -87,9 +87,8 @@ export async function saveAccountAction(
     return { ok: false, error: error?.message ?? "Could not create account." };
   }
 
-  revalidatePath("/accounts");
-  revalidatePath("/dashboard");
-  revalidatePath("/transactions");
+  updateTag(userTags.accounts(user.id));
+  updateTag(userTags.shell(user.id));
 
   return {
     ok: true,
@@ -125,9 +124,8 @@ export async function toggleArchiveAccountAction(
     return { ok: false, error: error.message };
   }
 
-  revalidatePath("/accounts");
-  revalidatePath("/dashboard");
-  revalidatePath("/transactions");
+  updateTag(userTags.accounts(user.id));
+  updateTag(userTags.shell(user.id));
 
   return { ok: true };
 }

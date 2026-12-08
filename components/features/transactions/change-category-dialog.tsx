@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight, Check, Loader2, Sparkles, Tag } from "lucide-react";
 import { toast } from "sonner";
@@ -23,7 +22,6 @@ import { useQuickAdd } from "./quick-add-provider";
  * tag on the fly by clicking its icon across Overview, Transactions, or Month view.
  */
 export function GlobalChangeCategoryDialog() {
-  const router = useRouter();
   const {
     accounts,
     categories,
@@ -72,7 +70,6 @@ export function GlobalChangeCategoryDialog() {
       );
 
       clearCategoryChange();
-      router.refresh();
     } finally {
       setIsSaving(false);
     }

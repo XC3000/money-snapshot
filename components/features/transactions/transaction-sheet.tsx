@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowDownLeft,
@@ -63,7 +62,6 @@ function TransactionForm({
   defaultKind: TransactionKind;
   onDone: () => void;
 }) {
-  const router = useRouter();
   const {
     accounts,
     categories,
@@ -256,7 +254,6 @@ function TransactionForm({
       );
 
       onDone();
-      router.refresh();
     } catch {
       emitTransactionEvent({
         type: "rollback",

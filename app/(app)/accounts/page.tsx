@@ -1,31 +1,15 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthSession } from "@/lib/supabase/auth-context";
+import { getCachedShellData } from "@/lib/data/finance-cache";
 import { AccountsView } from "@/components/features/accounts/accounts-view";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { AccountRecord } from "@/lib/types/finance";
 
 async function AccountsData() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  const { data } = await supabase
-    .from("account_balances")
-    .select("id, name, type, opening_balance, current_balance, archived, created_at")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: true });
-
-  const accounts: AccountRecord[] = (data ?? []).map((a) => ({
-    ...a,
-    opening_balance: Number(a.opening_balance),
-    current_balance: Number(a.current_balance),
-  }));
+  const session = await requireAuthSession();
+  const { accounts } = await getCachedShellData(
+    session.userId,
+    session.accessToken,
+  );
 
   return <AccountsView initialAccounts={accounts} />;
 }

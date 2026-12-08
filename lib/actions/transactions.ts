@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { updateTag } from "next/cache";
+import { userTags } from "@/lib/data/cache-tags";
 import { CATEGORY_PALETTE } from "@/lib/format/icons";
 import { createClient } from "@/lib/supabase/server";
 import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
@@ -18,13 +19,16 @@ export interface SaveTransactionResult {
   error?: string;
 }
 
-function revalidateFinanceRoutes() {
-  revalidatePath("/dashboard");
-  revalidatePath("/transactions");
-  revalidatePath("/accounts");
-  revalidatePath("/month");
-  revalidatePath("/budgets");
-  revalidatePath("/profile");
+function invalidateTransactionCaches(
+  userId: string,
+  includeCategories = false,
+) {
+  updateTag(userTags.transactions(userId));
+  updateTag(userTags.accounts(userId));
+  if (includeCategories) {
+    updateTag(userTags.categories(userId));
+    updateTag(userTags.shell(userId));
+  }
 }
 
 export async function saveTransactionAction(
@@ -97,7 +101,7 @@ export async function saveTransactionAction(
       };
     }
 
-    revalidateFinanceRoutes();
+    invalidateTransactionCaches(user.id, Boolean(createdCategory));
     return {
       ok: true,
       transaction: { ...updated, amount: Number(updated.amount) },
@@ -123,7 +127,7 @@ export async function saveTransactionAction(
     };
   }
 
-  revalidateFinanceRoutes();
+  invalidateTransactionCaches(user.id, Boolean(createdCategory));
   return {
     ok: true,
     transaction: { ...inserted, amount: Number(inserted.amount) },
@@ -289,7 +293,7 @@ export async function updateTransactionCategoryAction(
     };
   }
 
-  revalidateFinanceRoutes();
+  invalidateTransactionCaches(user.id, Boolean(resolved.createdCategory));
   return {
     ok: true,
     transaction: { ...updated, amount: Number(updated.amount) },
@@ -320,7 +324,7 @@ export async function deleteTransactionAction(
     return { ok: false, error: error.message };
   }
 
-  revalidateFinanceRoutes();
+  invalidateTransactionCaches(user.id);
   return { ok: true };
 }
 
@@ -363,7 +367,7 @@ export async function restoreTransactionAction(
     };
   }
 
-  revalidateFinanceRoutes();
+  invalidateTransactionCaches(user.id);
   return {
     ok: true,
     transaction: { ...inserted, amount: Number(inserted.amount) },

@@ -35,6 +35,15 @@ export function MonthView({
     "prev" | "next" | "current" | null
   >(null);
 
+  useEffect(() => {
+    router.prefetch(`/month?month=${monthContext.prevMonthKey}`, {
+      kind: "full",
+    });
+    router.prefetch(`/month?month=${monthContext.nextMonthKey}`, {
+      kind: "full",
+    });
+  }, [router, monthContext.prevMonthKey, monthContext.nextMonthKey]);
+
   const activeDirection = isPending ? pendingDirection : null;
 
   function navigateToMonth(

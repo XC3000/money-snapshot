@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeftRight, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,7 +26,6 @@ import { useQuickAdd } from "./quick-add-provider";
  * before committing deletion, and renders elevated (`z-[60]`) above any open Sheet.
  */
 export function GlobalDeleteTransactionDialog() {
-  const router = useRouter();
   const {
     accounts,
     categories,
@@ -55,7 +53,6 @@ export function GlobalDeleteTransactionDialog() {
       emitTransactionEvent({ type: "delete", transaction: deletedTx });
       clearDeleteTransaction();
       onConfirmed?.();
-      router.refresh();
 
       toast("Transaction deleted", {
         duration: 5000,
@@ -69,7 +66,6 @@ export function GlobalDeleteTransactionDialog() {
                 transaction: restored.transaction,
               });
               toast.success("Transaction restored");
-              router.refresh();
             } else {
               toast.error(restored.error ?? "Could not restore transaction.");
             }

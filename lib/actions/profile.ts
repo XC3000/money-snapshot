@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { updateTag } from "next/cache";
+import { userTags } from "@/lib/data/cache-tags";
 import { createClient } from "@/lib/supabase/server";
 import type { CategoryRecord } from "@/lib/types/finance";
 import {
@@ -12,13 +13,12 @@ import {
   type UpdateProfileNameInput,
 } from "@/lib/validation/profile";
 
-function revalidateAllRoutes() {
-  revalidatePath("/dashboard");
-  revalidatePath("/month");
-  revalidatePath("/transactions");
-  revalidatePath("/accounts");
-  revalidatePath("/budgets");
-  revalidatePath("/profile");
+function invalidateCategoryAndProfile(userId: string, includeCategories = true) {
+  updateTag(userTags.profile(userId));
+  updateTag(userTags.shell(userId));
+  if (includeCategories) {
+    updateTag(userTags.categories(userId));
+  }
 }
 
 export async function updateProfileNameAction(
@@ -54,7 +54,7 @@ export async function updateProfileNameAction(
     return { ok: false, error: error.message };
   }
 
-  revalidateAllRoutes();
+  invalidateCategoryAndProfile(user.id, false);
   return { ok: true, displayName: cleanName };
 }
 
@@ -121,7 +121,7 @@ export async function createCategoryAction(
     };
   }
 
-  revalidateAllRoutes();
+  invalidateCategoryAndProfile(user.id);
   return { ok: true, category: inserted };
 }
 
@@ -225,7 +225,7 @@ export async function updateCategoryAction(
     };
   }
 
-  revalidateAllRoutes();
+  invalidateCategoryAndProfile(user.id);
   return { ok: true, category: updated };
 }
 
@@ -288,7 +288,7 @@ export async function deleteCategoryAction(
     return { ok: false, error: error.message };
   }
 
-  revalidateAllRoutes();
+  invalidateCategoryAndProfile(user.id);
   return { ok: true };
 }
 

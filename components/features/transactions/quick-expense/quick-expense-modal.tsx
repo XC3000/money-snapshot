@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   useMemo,
   useRef,
@@ -89,7 +88,6 @@ function QuickExpenseForm({
   onDone: () => void;
   defaults: QuickExpenseDefaults;
 }) {
-  const router = useRouter();
   const { accounts, categories, addCategoryLocal, emitTransactionEvent } =
     useQuickAdd();
 
@@ -316,7 +314,6 @@ function QuickExpenseForm({
         description: describeDate(result.transaction.occurred_on, new Date()),
       });
 
-      router.refresh();
       if (addAnother) {
         setAddedCount((n) => n + 1);
         resetForNext();

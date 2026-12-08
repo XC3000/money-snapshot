@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   Archive,
@@ -41,7 +40,6 @@ export function AccountsView({
 }: {
   initialAccounts: AccountRecord[];
 }) {
-  const router = useRouter();
   const [accounts, setAccounts] = useState<AccountRecord[]>(initialAccounts);
   const [editing, setEditing] = useState<AccountRecord | "new" | null>(null);
 
@@ -76,7 +74,6 @@ export function AccountsView({
       return;
     }
 
-    router.refresh();
     toast(
       nextArchived ? `${account.name} archived` : `${account.name} restored`,
       {
@@ -89,7 +86,6 @@ export function AccountsView({
               ),
             );
             await toggleArchiveAccountAction(account.id, account.archived);
-            router.refresh();
           },
         },
       },
@@ -205,7 +201,6 @@ export function AccountsView({
                   return [...prev, saved];
                 });
                 setEditing(null);
-                router.refresh();
               }}
             />
           ) : null}

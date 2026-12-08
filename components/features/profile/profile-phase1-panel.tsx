@@ -118,7 +118,6 @@ export function ProfilePhase1Panel({
       setSavedName(res.displayName);
       setNameInput(res.displayName);
       toast.success("Name updated");
-      router.refresh();
     } finally {
       setSavingName(false);
     }
@@ -183,7 +182,6 @@ export function ProfilePhase1Panel({
     setCategories((prev) => [...prev, created]);
     addCategoryLocal(created);
     toast.success(`Added "${created.name}"`);
-    router.refresh();
     return true;
   }
 
@@ -206,7 +204,6 @@ export function ProfilePhase1Panel({
     setCategories((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
     updateCategoryLocal(saved);
     toast.success(`Updated "${saved.name}"`);
-    router.refresh();
     return true;
   }
 
@@ -232,7 +229,6 @@ export function ProfilePhase1Panel({
       removeCategoryLocal(category.id);
       setConfirmDeleteCat(null);
       toast.success(`Removed "${category.name}"`);
-      router.refresh();
     } finally {
       setDeletingId(null);
     }

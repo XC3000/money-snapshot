@@ -1,62 +1,23 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthSession } from "@/lib/supabase/auth-context";
+import { getCachedShellData } from "@/lib/data/finance-cache";
 import { AppNavigationShell } from "@/components/features/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
 
 async function AuthenticatedAppShell({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  const [profileRes, accountsRes, categoriesRes] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("display_name")
-      .eq("user_id", user.id)
-      .maybeSingle(),
-    supabase
-      .from("account_balances")
-      .select("id, name, type, opening_balance, current_balance, archived, created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("categories")
-      .select("id, name, kind, icon, color, is_default")
-      .eq("user_id", user.id)
-      .order("is_default", { ascending: false })
-      .order("name", { ascending: true }),
-  ]);
-
-  const displayName = !profileRes.error
-    ? (profileRes.data?.display_name ?? null)
-    : null;
-
-  const accounts: AccountRecord[] = (!accountsRes.error && accountsRes.data
-    ? accountsRes.data
-    : []
-  ).map((a) => ({
-    ...a,
-    opening_balance: Number(a.opening_balance),
-    current_balance: Number(a.current_balance),
-  }));
-
-  const categories: CategoryRecord[] =
-    !categoriesRes.error && categoriesRes.data ? categoriesRes.data : [];
+  const session = await requireAuthSession();
+  const { displayName, accounts, categories } = await getCachedShellData(
+    session.userId,
+    session.accessToken,
+  );
 
   return (
     <AppNavigationShell
-      userEmail={user.email}
+      userEmail={session.email}
       displayName={displayName}
       initialAccounts={accounts}
       initialCategories={categories}
@@ -66,19 +27,35 @@ async function AuthenticatedAppShell({
   );
 }
 
+function AppShellSkeleton() {
+  return (
+    <div className="flex min-h-dvh w-full bg-background">
+      <aside className="hidden h-dvh w-64 shrink-0 flex-col gap-5 border-r border-sidebar-border bg-sidebar px-4 py-5 lg:flex">
+        <Skeleton className="h-8 w-28" />
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-11 w-full rounded-xl" />
+          <Skeleton className="h-10 w-full rounded-xl" />
+        </div>
+        <div className="flex flex-col gap-1.5 pt-2">
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+        </div>
+      </aside>
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 pt-6 pb-28 md:px-8">
+        <Skeleton className="h-10 w-52" />
+        <Skeleton className="h-40 w-full rounded-3xl" />
+        <Skeleton className="h-28 w-full rounded-3xl" />
+      </div>
+    </div>
+  );
+}
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-background p-6">
-          <div className="mx-auto flex max-w-5xl flex-col gap-4">
-            <Skeleton className="h-12 w-48" />
-            <Skeleton className="h-44 w-full rounded-3xl" />
-            <Skeleton className="h-24 w-full rounded-3xl" />
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<AppShellSkeleton />}>
       <AuthenticatedAppShell>{children}</AuthenticatedAppShell>
     </Suspense>
   );

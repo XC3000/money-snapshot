@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { ArrowRight } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthSession } from "@/lib/supabase/auth-context";
+import {
+  getCachedDashboardTransactions,
+  getCachedShellData,
+} from "@/lib/data/finance-cache";
 import { IncomeVsExpenseCard } from "@/components/features/dashboard/income-vs-expense-card";
 import { MonthAtAGlanceCard } from "@/components/features/dashboard/month-at-a-glance-card";
 import { RecentTransactionsPanel } from "@/components/features/dashboard/recent-transactions-panel";
@@ -19,59 +22,25 @@ import {
   getSixMonthWindowStartISO,
 } from "@/lib/analytics/dashboard";
 import { ACCOUNT_TYPE_META } from "@/lib/format/icons";
-import type {
-  AccountType,
-  CategoryRecord,
-  TransactionRecord,
-} from "@/lib/types/finance";
+import type { AccountType } from "@/lib/types/finance";
 
 async function DashboardOverview() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
+  const session = await requireAuthSession();
   const now = new Date();
   const todayIso = formatLocalDateISO(now);
   const sixMonthsStartIso = getSixMonthWindowStartISO(now);
 
-  const [profileRes, accountsRes, categoriesRes, transactionsRes] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("display_name")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-      supabase
-        .from("account_balances")
-        .select("id, type, current_balance, archived")
-        .eq("user_id", user.id)
-        .eq("archived", false),
-      supabase
-        .from("categories")
-        .select("id, name, kind, icon, color, is_default")
-        .eq("user_id", user.id),
-      supabase
-        .from("transactions")
-        .select(
-          "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
-        )
-        .eq("user_id", user.id)
-        .gte("occurred_on", sixMonthsStartIso)
-        .order("occurred_on", { ascending: false })
-        .order("created_at", { ascending: false }),
-    ]);
+  const [shellData, windowTransactions] = await Promise.all([
+    getCachedShellData(session.userId, session.accessToken),
+    getCachedDashboardTransactions(
+      session.userId,
+      session.accessToken,
+      sixMonthsStartIso,
+    ),
+  ]);
 
-  const displayName = !profileRes.error
-    ? (profileRes.data?.display_name ?? null)
-    : null;
-
-  const accounts =
-    !accountsRes.error && accountsRes.data ? accountsRes.data : [];
+  const { displayName, categories } = shellData;
+  const accounts = shellData.accounts.filter((a) => !a.archived);
   let totalBalance = 0;
   const byType = new Map<string, number>();
 
@@ -81,21 +50,11 @@ async function DashboardOverview() {
     byType.set(acc.type, (byType.get(acc.type) ?? 0) + bal);
   }
 
-  const categories: CategoryRecord[] =
-    !categoriesRes.error && categoriesRes.data ? categoriesRes.data : [];
-
-  const windowTransactions: TransactionRecord[] = (
-    !transactionsRes.error && transactionsRes.data ? transactionsRes.data : []
-  ).map((row) => ({
-    ...row,
-    amount: Number(row.amount),
-  }));
-
   const metrics = computeDashboardMetrics(windowTransactions, categories, now);
   const recentTransactions = windowTransactions.slice(0, 8);
 
   const firstName =
-    displayName?.split(" ")[0] || user.email?.split("@")[0] || "friend";
+    displayName?.split(" ")[0] || session.email?.split("@")[0] || "friend";
 
   const breakdown = Array.from(byType.entries()).map(([type, amount]) => ({
     label: ACCOUNT_TYPE_META[type as AccountType]?.label ?? type,
@@ -110,6 +69,7 @@ async function DashboardOverview() {
         action={
           <Link
             href="/month"
+            prefetch={true}
             className="press inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-muted"
           >
             Open month view

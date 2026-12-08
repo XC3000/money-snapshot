@@ -97,6 +97,21 @@ export function TransactionsView({
   }, [initialTransactions]);
 
   useEffect(() => {
+    if (isAllTime) return;
+    router.prefetch(`/transactions?month=${monthContext.prevMonthKey}`, {
+      kind: "full",
+    });
+    router.prefetch(`/transactions?month=${monthContext.nextMonthKey}`, {
+      kind: "full",
+    });
+  }, [
+    router,
+    isAllTime,
+    monthContext.prevMonthKey,
+    monthContext.nextMonthKey,
+  ]);
+
+  useEffect(() => {
     function fitsScope(tx: TransactionRecord) {
       if (isAllTime) return true;
       return (
@@ -314,6 +329,7 @@ export function TransactionsView({
           <div className="flex items-center gap-2">
             <Link
               href={`/month?month=${monthContext.monthKey}`}
+              prefetch={true}
               className="press inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted sm:text-sm"
             >
               <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden="true" />

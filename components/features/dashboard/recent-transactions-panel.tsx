@@ -80,6 +80,7 @@ export function RecentTransactionsPanel({
       action={
         <Link
           href="/transactions"
+          prefetch={true}
           className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
         >
           See all

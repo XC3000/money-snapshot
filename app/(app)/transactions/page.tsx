@@ -1,7 +1,8 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { formatLocalDateISO } from "@/lib/analytics/dashboard";
 import { parseMonthParam } from "@/lib/analytics/month";
+import { getCachedTransactionsMonth } from "@/lib/data/finance-cache";
+import { requireAuthSession } from "@/lib/supabase/auth-context";
 import { createClient } from "@/lib/supabase/server";
 import { TransactionsView } from "@/components/features/transactions/transactions-view";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,39 +27,49 @@ async function TransactionsData({
 }: {
   searchParams: Promise<TransactionsSearchParams>;
 }) {
-  const params = await searchParams;
+  const [params, session] = await Promise.all([
+    searchParams,
+    requireAuthSession(),
+  ]);
   const currentPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const isAllTime =
     params.scope === "all" || Boolean(params.from || params.to);
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
 
   const now = new Date();
   const todayIso = formatLocalDateISO(now);
   const monthContext = parseMonthParam(params.month, now);
 
+  if (!isAllTime) {
+    const transactions = await getCachedTransactionsMonth(
+      session.userId,
+      session.accessToken,
+      monthContext.monthStartISO,
+      monthContext.monthEndISO,
+    );
+
+    return (
+      <TransactionsView
+        initialTransactions={transactions}
+        totalCount={transactions.length}
+        currentPage={currentPage}
+        pageSize={PAGE_SIZE}
+        monthContext={monthContext}
+        isAllTime={false}
+        todayIso={todayIso}
+      />
+    );
+  }
+
+  const supabase = await createClient();
   let query = supabase
     .from("transactions")
     .select(
       "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
       { count: "exact" },
     )
-    .eq("user_id", user.id)
+    .eq("user_id", session.userId)
     .order("occurred_on", { ascending: false })
     .order("created_at", { ascending: false });
-
-  if (!isAllTime) {
-    query = query
-      .gte("occurred_on", monthContext.monthStartISO)
-      .lte("occurred_on", monthContext.monthEndISO);
-  }
 
   if (
     params.type === "income" ||
@@ -90,9 +101,7 @@ async function TransactionsData({
 
   const fromIdx = (currentPage - 1) * PAGE_SIZE;
   const toIdx = fromIdx + PAGE_SIZE - 1;
-  const { data, count } = isAllTime
-    ? await query.range(fromIdx, toIdx)
-    : await query;
+  const { data, count } = await query.range(fromIdx, toIdx);
 
   const transactions: TransactionRecord[] = (data ?? []).map((row) => ({
     ...row,
@@ -106,7 +115,7 @@ async function TransactionsData({
       currentPage={currentPage}
       pageSize={PAGE_SIZE}
       monthContext={monthContext}
-      isAllTime={isAllTime}
+      isAllTime={true}
       todayIso={todayIso}
     />
   );

@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { updateTag } from "next/cache";
+import { userTags } from "@/lib/data/cache-tags";
 import { createClient } from "@/lib/supabase/server";
 import {
   onboardingSchema,
@@ -72,9 +73,10 @@ export async function completeOnboardingAction(
     }
   }
 
-  revalidatePath("/dashboard");
-  revalidatePath("/accounts");
-  revalidatePath("/profile");
+  updateTag(userTags.shell(user.id));
+  updateTag(userTags.profile(user.id));
+  updateTag(userTags.accounts(user.id));
+  updateTag(userTags.categories(user.id));
 
   return { ok: true };
 }

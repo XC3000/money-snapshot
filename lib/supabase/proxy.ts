@@ -69,14 +69,14 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Always validate session via getUser() on the server/proxy
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Validate session locally via getClaims() (JWKS signature check, refreshes if expiring)
+  // rather than hitting /auth/v1/user over HTTP on every navigation and prefetch.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const hasUser = Boolean(claimsData?.claims?.sub);
 
   const { pathname, search } = request.nextUrl;
 
-  if (!user && !isPublicPath(pathname)) {
+  if (!hasUser && !isPublicPath(pathname)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     if (pathname !== "/") {
@@ -85,7 +85,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && AUTH_PAGES.has(pathname)) {
+  if (hasUser && AUTH_PAGES.has(pathname)) {
     const dashboardUrl = request.nextUrl.clone();
     dashboardUrl.pathname = "/dashboard";
     dashboardUrl.search = "";
