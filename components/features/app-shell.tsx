@@ -29,6 +29,7 @@ import {
   QuickAddProvider,
   useQuickAdd,
 } from "@/components/features/transactions/quick-add-provider";
+import { GlobalChangeCategoryDialog } from "@/components/features/transactions/change-category-dialog";
 import { GlobalDeleteTransactionDialog } from "@/components/features/transactions/delete-transaction-dialog";
 import { QuickExpenseModal } from "@/components/features/transactions/quick-expense/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
@@ -102,6 +103,7 @@ export function AppNavigationShell({
         <GlobalTransactionSheet />
         <QuickExpenseModal />
         <GlobalDeleteTransactionDialog />
+        <GlobalChangeCategoryDialog />
       </QuickAddProvider>
     </MotionConfig>
   );

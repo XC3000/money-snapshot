@@ -61,3 +61,28 @@ export const saveTransactionSchema = z
   });
 
 export type SaveTransactionInput = z.infer<typeof saveTransactionSchema>;
+
+export const updateTransactionCategorySchema = z
+  .object({
+    transactionId: z.string().uuid("Invalid transaction."),
+    categoryId: z.string().uuid().nullable().optional(),
+    customCategoryName: z
+      .string()
+      .trim()
+      .max(30, "Category name must be 30 characters or fewer.")
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasCustom = Boolean(data.customCategoryName?.trim());
+    if (!data.categoryId && !hasCustom) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["categoryId"],
+        message: "Pick a category or enter a new one.",
+      });
+    }
+  });
+
+export type UpdateTransactionCategoryInput = z.infer<
+  typeof updateTransactionCategorySchema
+>;

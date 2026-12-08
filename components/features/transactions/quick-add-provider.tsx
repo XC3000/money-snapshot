@@ -35,6 +35,12 @@ export interface DeleteTransactionRequest {
   onConfirmed?: () => void;
 }
 
+export interface CategoryChangeRequest {
+  transaction: TransactionRecord;
+  nextCategory: CategoryRecord | null;
+  customCategoryName?: string;
+}
+
 interface QuickAddContextValue {
   accounts: AccountRecord[];
   categories: CategoryRecord[];
@@ -54,6 +60,9 @@ interface QuickAddContextValue {
     onConfirmed?: () => void,
   ) => void;
   clearDeleteTransaction: () => void;
+  categoryChangeRequest: CategoryChangeRequest | null;
+  requestCategoryChange: (request: CategoryChangeRequest) => void;
+  clearCategoryChange: () => void;
   addCategoryLocal: (category: CategoryRecord) => void;
   updateCategoryLocal: (category: CategoryRecord) => void;
   removeCategoryLocal: (categoryId: string) => void;
@@ -83,6 +92,8 @@ export function QuickAddProvider({
   const [defaultKind, setDefaultKind] = useState<TransactionKind>("expense");
   const [deleteRequest, setDeleteRequest] =
     useState<DeleteTransactionRequest | null>(null);
+  const [categoryChangeRequest, setCategoryChangeRequest] =
+    useState<CategoryChangeRequest | null>(null);
 
   const listenersRef = useRef(new Set<Listener>());
 
@@ -136,6 +147,17 @@ export function QuickAddProvider({
     setDeleteRequest(null);
   }, []);
 
+  const requestCategoryChange = useCallback(
+    (request: CategoryChangeRequest) => {
+      setCategoryChangeRequest(request);
+    },
+    [],
+  );
+
+  const clearCategoryChange = useCallback(() => {
+    setCategoryChangeRequest(null);
+  }, []);
+
   const addCategoryLocal = useCallback((category: CategoryRecord) => {
     setCategories((prev) => {
       if (prev.some((c) => c.id === category.id)) return prev;
@@ -184,6 +206,9 @@ export function QuickAddProvider({
       deleteRequest,
       requestDeleteTransaction,
       clearDeleteTransaction,
+      categoryChangeRequest,
+      requestCategoryChange,
+      clearCategoryChange,
       addCategoryLocal,
       updateCategoryLocal,
       removeCategoryLocal,
@@ -206,6 +231,9 @@ export function QuickAddProvider({
       deleteRequest,
       requestDeleteTransaction,
       clearDeleteTransaction,
+      categoryChangeRequest,
+      requestCategoryChange,
+      clearCategoryChange,
       addCategoryLocal,
       updateCategoryLocal,
       removeCategoryLocal,

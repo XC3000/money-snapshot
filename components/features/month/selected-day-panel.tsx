@@ -60,7 +60,11 @@ function DayTransactionsBody({
       onClickCapture={(e) => {
         if (!onAfterRowAction) return;
         const target = e.target as HTMLElement | null;
-        if (target?.closest("button") && !target.closest("[aria-label^='Delete']")) {
+        if (
+          target?.closest("button") &&
+          !target.closest("[aria-label^='Delete']") &&
+          !target.closest("[data-keep-sheet-open='true']")
+        ) {
           onAfterRowAction();
         }
       }}
