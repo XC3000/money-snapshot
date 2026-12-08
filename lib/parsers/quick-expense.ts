@@ -1,18 +1,61 @@
-import type { CategoryRecord } from "@/lib/types/finance";
+import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
+import {
+  describeDate,
+  formatLocalISODate,
+  parseNaturalDate,
+  type DateMatch,
+} from "./natural-date.ts";
+
+export { formatLocalISODate } from "./natural-date.ts";
+
+export type QuickTokenType =
+  | "amount"
+  | "date"
+  | "category"
+  | "account"
+  | "keyword"
+  | "separator";
+
+export interface QuickToken {
+  type: QuickTokenType;
+  start: number;
+  end: number;
+}
+
+export type CategoryMatchType = "hashtag" | "learned" | "keyword" | "fallback";
 
 export interface ParsedQuickExpense {
   amount: number | null;
   occurredOn: string;
   dateLabel: string;
   dateMatched: boolean;
+  date: DateMatch | null;
   category: CategoryRecord | null;
-  categoryMatchType: "hashtag" | "keyword" | "fallback";
+  categoryMatchType: CategoryMatchType;
+  /** The word that triggered a keyword / learned match. */
+  categoryMatchedBy: string | null;
+  /** `#Coffee` that matched no category — the UI offers to create it. */
   unmatchedHashtag: string | null;
+  account: AccountRecord | null;
+  accountMatchType: "mention" | "default";
+  unmatchedMention: string | null;
+  title: string;
   description: string;
-  inlineNotes: string;
+  /** Token spans in raw-input coordinates (sorted), for inline highlighting. */
+  tokens: QuickToken[];
 }
 
-export interface ActiveHashtagMatch {
+export interface QuickParseOptions {
+  categories: CategoryRecord[];
+  accounts?: AccountRecord[];
+  /** Learned keyword → categoryId hints (lowercase keys). */
+  hints?: Record<string, string>;
+  defaultAccountId?: string | null;
+  referenceDate?: Date;
+}
+
+export interface ActiveTrigger {
+  trigger: "#" | "@";
   query: string;
   start: number;
   end: number;
@@ -20,184 +63,51 @@ export interface ActiveHashtagMatch {
 
 const MAX_AMOUNT = 1_000_000_000;
 
-export function formatLocalISODate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function addDaysLocal(base: Date, days: number): Date {
-  const copy = new Date(base.getFullYear(), base.getMonth(), base.getDate());
-  copy.setDate(copy.getDate() + days);
-  return copy;
-}
-
-function buildValidISODate(
-  year: number,
-  month: number,
-  day: number,
-): string | null {
-  if (
-    !Number.isInteger(year) ||
-    !Number.isInteger(month) ||
-    !Number.isInteger(day) ||
-    year < 1900 ||
-    year > 2100 ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31
-  ) {
-    return null;
-  }
-
-  const candidate = new Date(year, month - 1, day);
-  if (
-    candidate.getFullYear() !== year ||
-    candidate.getMonth() !== month - 1 ||
-    candidate.getDate() !== day
-  ) {
-    return null;
-  }
-
-  return formatLocalISODate(candidate);
-}
-
-function formatDateLabel(isoDate: string, referenceDate: Date): string {
-  const todayIso = formatLocalISODate(referenceDate);
-  if (isoDate === todayIso) return "Today";
-  if (isoDate === formatLocalISODate(addDaysLocal(referenceDate, 1))) {
-    return "Tomorrow";
-  }
-  if (isoDate === formatLocalISODate(addDaysLocal(referenceDate, -1))) {
-    return "Yesterday";
-  }
-  return new Date(`${isoDate}T00:00:00`).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-function removeSpan(text: string, start: number, end: number): string {
-  const before = text.slice(0, start);
-  const after = text.slice(end);
-  if (before && after && !/\s$/.test(before) && !/^\s/.test(after)) {
-    return `${before} ${after}`;
-  }
-  return `${before}${after}`;
-}
-
 function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function splitInlineNotes(rawInput: string): {
-  mainText: string;
-  inlineNotes: string;
-} {
-  const delimiterMatch = rawInput.match(/\s*(?:\/\/|\|)\s*/);
-  if (!delimiterMatch || delimiterMatch.index === undefined) {
-    return { mainText: rawInput, inlineNotes: "" };
-  }
-  const idx = delimiterMatch.index;
-  return {
-    mainText: rawInput.slice(0, idx),
-    inlineNotes: rawInput.slice(idx + delimiterMatch[0].length).trim(),
-  };
+/** Replace [start, end) with spaces so later extractors skip it but indices stay aligned. */
+function mask(text: string, start: number, end: number): string {
+  return text.slice(0, start) + " ".repeat(end - start) + text.slice(end);
 }
 
-function extractDateToken(
-  text: string,
-  referenceDate: Date,
-): { occurredOn: string; dateMatched: boolean; rest: string } {
-  const todayIso = formatLocalISODate(referenceDate);
+function normalizeName(text: string): string {
+  return text.trim().toLowerCase();
+}
 
-  // 1. Relative date keywords (with optional "date " prefix)
-  const relativeRe =
-    /(?:^|\s)((?:date\s+)?(today|tod|tomorrow|tom|yesterday|yest))(?=\s|$)/i;
-  const relMatch = relativeRe.exec(text);
-  if (relMatch && relMatch.index !== undefined) {
-    const keyword = relMatch[2].toLowerCase();
-    let offset = 0;
-    if (keyword === "tomorrow" || keyword === "tom") offset = 1;
-    else if (keyword === "yesterday" || keyword === "yest") offset = -1;
+function compact(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
 
-    const tokenStart = relMatch.index + (relMatch[0].length - relMatch[1].length);
-    const tokenEnd = relMatch.index + relMatch[0].length;
-    return {
-      occurredOn: formatLocalISODate(addDaysLocal(referenceDate, offset)),
-      dateMatched: true,
-      rest: removeSpan(text, tokenStart, tokenEnd),
-    };
-  }
+function nameWords(name: string): string[] {
+  return normalizeName(name)
+    .split(/[\s&/,+-]+/)
+    .filter(Boolean);
+}
 
-  // 2. ISO YYYY-MM-DD (with optional "date " prefix)
-  const isoRe = /(?:^|\s)((?:date\s+)?(\d{4})-(\d{1,2})-(\d{1,2}))(?=\s|$)/i;
-  const isoMatch = isoRe.exec(text);
-  if (isoMatch && isoMatch.index !== undefined) {
-    const valid = buildValidISODate(
-      Number(isoMatch[2]),
-      Number(isoMatch[3]),
-      Number(isoMatch[4]),
-    );
-    if (valid) {
-      const tokenStart =
-        isoMatch.index + (isoMatch[0].length - isoMatch[1].length);
-      const tokenEnd = isoMatch.index + isoMatch[0].length;
-      return {
-        occurredOn: valid,
-        dateMatched: true,
-        rest: removeSpan(text, tokenStart, tokenEnd),
-      };
-    }
-  }
+// ---------------------------------------------------------------------------
+// Fuzzy name matching (categories and accounts share the same scoring)
+// ---------------------------------------------------------------------------
 
-  // 3. DD/MM/YYYY or DD-MM-YYYY (with optional "date " prefix)
-  const slashRe =
-    /(?:^|\s)((?:date\s+)?(\d{1,2})[/-](\d{1,2})[/-](\d{4}))(?=\s|$)/i;
-  const slashMatch = slashRe.exec(text);
-  if (slashMatch && slashMatch.index !== undefined) {
-    const valid = buildValidISODate(
-      Number(slashMatch[4]),
-      Number(slashMatch[3]),
-      Number(slashMatch[2]),
-    );
-    if (valid) {
-      const tokenStart =
-        slashMatch.index + (slashMatch[0].length - slashMatch[1].length);
-      const tokenEnd = slashMatch.index + slashMatch[0].length;
-      return {
-        occurredOn: valid,
-        dateMatched: true,
-        rest: removeSpan(text, tokenStart, tokenEnd),
-      };
-    }
-  }
+function scoreName(name: string, query: string): number | null {
+  const lower = normalizeName(name);
+  const q = normalizeName(query);
+  if (!q) return null;
+  if (lower === q || compact(name) === compact(query)) return 0;
+  if (lower.startsWith(q) || compact(name).startsWith(compact(query))) return 1;
+  if (nameWords(name).some((w) => w.startsWith(q))) return 2;
+  if (lower.includes(q)) return 3;
+  return null;
+}
 
-  // 4. DDMMYYYY 8-digit compact date (e.g. 19052000 or "date 19052000")
-  const compactRe = /(?:^|\s)((?:date\s+)?(\d{2})(\d{2})(\d{4}))(?=\s|$)/gi;
-  let compactMatch: RegExpExecArray | null;
-  while ((compactMatch = compactRe.exec(text)) !== null) {
-    const valid = buildValidISODate(
-      Number(compactMatch[4]),
-      Number(compactMatch[3]),
-      Number(compactMatch[2]),
-    );
-    if (valid) {
-      const tokenStart =
-        compactMatch.index + (compactMatch[0].length - compactMatch[1].length);
-      const tokenEnd = compactMatch.index + compactMatch[0].length;
-      return {
-        occurredOn: valid,
-        dateMatched: true,
-        rest: removeSpan(text, tokenStart, tokenEnd),
-      };
-    }
-  }
-
-  return { occurredOn: todayIso, dateMatched: false, rest: text };
+function rankByName<T extends { name: string }>(query: string, items: T[]): T[] {
+  if (!query.trim()) return items;
+  return items
+    .map((item) => ({ item, score: scoreName(item.name, query) }))
+    .filter((x): x is { item: T; score: number } => x.score !== null)
+    .sort((a, b) => a.score - b.score || a.item.name.localeCompare(b.item.name))
+    .map((x) => x.item);
 }
 
 export function matchExpenseCategory(
@@ -205,288 +115,353 @@ export function matchExpenseCategory(
   expenseCategories: CategoryRecord[],
   options?: { minPrefixLength?: number },
 ): CategoryRecord | null {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return null;
-
-  const exact = expenseCategories.find(
-    (c) => c.name.trim().toLowerCase() === normalized,
-  );
+  const q = normalizeName(query);
+  if (!q) return null;
+  const exact = expenseCategories.find((c) => normalizeName(c.name) === q);
   if (exact) return exact;
-
-  const minLen = options?.minPrefixLength ?? 1;
-  if (normalized.length < minLen) return null;
-
-  const prefix = expenseCategories.find((c) =>
-    c.name.trim().toLowerCase().startsWith(normalized),
-  );
-  if (prefix) return prefix;
-
-  const wordStart = expenseCategories.find((c) =>
-    c.name
-      .trim()
-      .toLowerCase()
-      .split(/[\s&/-]+/)
-      .some((word) => word.startsWith(normalized)),
-  );
-  if (wordStart) return wordStart;
-
-  return (
-    expenseCategories.find((c) =>
-      c.name.trim().toLowerCase().includes(normalized),
-    ) ?? null
-  );
+  if (q.length < (options?.minPrefixLength ?? 1)) return null;
+  return rankByName(q, expenseCategories)[0] ?? null;
 }
 
 export function filterExpenseCategories(
   query: string,
   expenseCategories: CategoryRecord[],
 ): CategoryRecord[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return expenseCategories;
-
-  const scored: Array<{ category: CategoryRecord; score: number }> = [];
-  for (const cat of expenseCategories) {
-    const lower = cat.name.trim().toLowerCase();
-    if (lower === normalized) {
-      scored.push({ category: cat, score: 0 });
-    } else if (lower.startsWith(normalized)) {
-      scored.push({ category: cat, score: 1 });
-    } else if (
-      lower.split(/[\s&/-]+/).some((word) => word.startsWith(normalized))
-    ) {
-      scored.push({ category: cat, score: 2 });
-    } else if (lower.includes(normalized)) {
-      scored.push({ category: cat, score: 3 });
-    }
-  }
-
-  return scored
-    .sort((a, b) => a.score - b.score || a.category.name.localeCompare(b.category.name))
-    .map((item) => item.category);
+  return rankByName(query, expenseCategories);
 }
 
-function extractHashtagCategory(
+export function filterAccounts(
+  query: string,
+  accounts: AccountRecord[],
+): AccountRecord[] {
+  return rankByName(query, accounts);
+}
+
+// ---------------------------------------------------------------------------
+// Extractors — all operate on a masked copy and return raw-coordinate spans
+// ---------------------------------------------------------------------------
+
+/**
+ * Finds `#Name` / `@Name`. Multi-word names (`#Food & Dining`, `@HDFC Bank`)
+ * win when typed in full; otherwise the single token after the trigger is
+ * fuzzy-matched.
+ */
+function extractMention<T extends { name: string }>(
   text: string,
-  expenseCategories: CategoryRecord[],
-): {
-  foundHashtag: boolean;
-  category: CategoryRecord | null;
-  unmatchedHashtag: string | null;
-  rest: string;
-} {
-  const hashRe = /(?:^|\s)#([^\s#]+)/;
-  const match = hashRe.exec(text);
-  if (!match || match.index === undefined) {
-    return {
-      foundHashtag: false,
-      category: null,
-      unmatchedHashtag: null,
-      rest: text,
-    };
-  }
+  trigger: "#" | "@",
+  items: T[],
+): { item: T | null; unmatched: string | null; start: number; end: number } | null {
+  const re = trigger === "#" ? /(?:^|\s)#([^\s#@]+)/ : /(?:^|\s)@([^\s#@]+)/;
+  const match = re.exec(text);
+  if (!match) return null;
 
-  const hashOffset = match[0].indexOf("#");
-  const hashStart = match.index + hashOffset;
-  const afterHash = text.slice(hashStart + 1);
-  const lowerAfterHash = afterHash.toLowerCase();
+  const start = match.index + match[0].indexOf(trigger);
+  const after = text.slice(start + 1);
+  const afterLower = after.toLowerCase();
 
-  // First try exact multi-word category names (longest first, e.g. "#Food & Dining")
-  const byLengthDesc = [...expenseCategories].sort(
+  const byLength = [...items].sort(
     (a, b) => b.name.trim().length - a.name.trim().length,
   );
-  for (const cat of byLengthDesc) {
-    const catName = cat.name.trim();
-    const catLower = catName.toLowerCase();
-    if (lowerAfterHash.startsWith(catLower)) {
-      const nextChar = afterHash[catName.length];
-      if (nextChar === undefined || /\s/.test(nextChar)) {
-        return {
-          foundHashtag: true,
-          category: cat,
-          unmatchedHashtag: null,
-          rest: removeSpan(text, hashStart, hashStart + 1 + catName.length),
-        };
+  for (const item of byLength) {
+    const name = item.name.trim();
+    if (!name.includes(" ")) continue;
+    if (afterLower.startsWith(name.toLowerCase())) {
+      const next = after[name.length];
+      if (next === undefined || /\s/.test(next)) {
+        return { item, unmatched: null, start, end: start + 1 + name.length };
       }
     }
   }
 
-  // Fall back to single token right after '#'
   const token = match[1];
-  const matched = matchExpenseCategory(token, expenseCategories);
+  const found = rankByName(token, items)[0] ?? null;
   return {
-    foundHashtag: true,
-    category: matched,
-    unmatchedHashtag: matched ? null : token,
-    rest: removeSpan(text, hashStart, hashStart + 1 + token.length),
+    item: found,
+    unmatched: found ? null : token,
+    start,
+    end: start + 1 + token.length,
   };
 }
 
-function extractAmountToken(text: string): {
-  amount: number | null;
-  rest: string;
-} {
-  const amountRe =
-    /(?:^|\s)((?:₹|rs\.?\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(k)?)(?=\s|$)/gi;
+const AMOUNT_RE =
+  /(?<![\p{L}\p{N}#@.,])((?:₹|rs\.?|inr)\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(k|l|cr|\s?lakhs?|\s?lacs?)?(?:\/-)?(?![\p{L}\p{N}])/giu;
 
+function extractAmount(
+  text: string,
+): { amount: number; start: number; end: number } | null {
+  AMOUNT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = amountRe.exec(text)) !== null) {
-    const numericRaw = match[2].replace(/,/g, "");
-    const multiplier = match[3] ? 1000 : 1;
-    const parsed = Number.parseFloat(numericRaw) * multiplier;
-    if (Number.isFinite(parsed) && parsed > 0 && parsed <= MAX_AMOUNT) {
-      const tokenStart = match.index + (match[0].length - match[1].length);
-      const tokenEnd = match.index + match[0].length;
+  while ((match = AMOUNT_RE.exec(text)) !== null) {
+    const suffix = (match[3] ?? "").trim().toLowerCase();
+    const multiplier =
+      suffix === "k"
+        ? 1_000
+        : suffix === "cr"
+          ? 10_000_000
+          : suffix.startsWith("l")
+            ? 100_000
+            : 1;
+    const value = Number.parseFloat(match[2].replace(/,/g, "")) * multiplier;
+    if (Number.isFinite(value) && value > 0 && value <= MAX_AMOUNT) {
       return {
-        amount: Math.round(parsed * 100) / 100,
-        rest: removeSpan(text, tokenStart, tokenEnd),
+        amount: Math.round(value * 100) / 100,
+        start: match.index,
+        end: match.index + match[0].length,
       };
     }
   }
-
-  return { amount: null, rest: text };
+  return null;
 }
 
-function extractLeadingKeywordCategory(
-  text: string,
-  expenseCategories: CategoryRecord[],
-): {
-  category: CategoryRecord | null;
-  rest: string;
-} {
-  const trimmed = normalizeWhitespace(text);
-  if (!trimmed) {
-    return { category: null, rest: "" };
+/** Words of the masked text with their raw-coordinate spans. */
+function wordsWithSpans(text: string): { word: string; start: number; end: number }[] {
+  const out: { word: string; start: number; end: number }[] = [];
+  const re = /[^\s]+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    out.push({ word: m[0], start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+/** Lowercase letter-only key used for learned hints. */
+export function hintKey(word: string): string {
+  return word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+const HINT_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "from",
+  "with",
+  "via",
+  "paid",
+  "bought",
+  "spent",
+  "to",
+  "at",
+  "on",
+  "of",
+]);
+
+export function isHintableWord(word: string): boolean {
+  const key = hintKey(word);
+  return key.length >= 3 && !/^\d+$/.test(key) && !HINT_STOP_WORDS.has(key);
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/**
+ * Parses a one-line expense such as
+ * `450 25 aug #food @hdfc Swiggy dinner // split with Ana`.
+ *
+ * - amount: `450`, `₹1,250.50`, `rs 99`, `1.5k`, `2L`, `450/-`
+ * - date: see `parseNaturalDate` (never resolves a year-less date into the future)
+ * - `#category`, `@account` with fuzzy matching
+ * - text before `//` (or `|`) is the title, text after is the description
+ */
+export function parseQuickExpense(
+  rawInput: string,
+  options: QuickParseOptions,
+): ParsedQuickExpense {
+  const referenceDate = options.referenceDate ?? new Date();
+  const expenseCategories = options.categories.filter((c) => c.kind === "expense");
+  const accounts = (options.accounts ?? []).filter((a) => !a.archived);
+  const fallbackCategory =
+    expenseCategories.find((c) => normalizeName(c.name) === "other") ??
+    expenseCategories[0] ??
+    null;
+
+  const tokens: QuickToken[] = [];
+  let work = rawInput;
+
+  // 1. Description separator
+  let description = "";
+  const sep = /\/\/|(?<=\s|^)\|(?=\s|$)/.exec(rawInput);
+  if (sep) {
+    const sepEnd = sep.index + sep[0].length;
+    description = normalizeWhitespace(rawInput.slice(sepEnd));
+    tokens.push({ type: "separator", start: sep.index, end: sepEnd });
+    work = mask(work, sep.index, rawInput.length);
   }
 
-  const lower = trimmed.toLowerCase();
-  const byLengthDesc = [...expenseCategories].sort(
-    (a, b) => b.name.trim().length - a.name.trim().length,
-  );
-  for (const cat of byLengthDesc) {
-    const catName = cat.name.trim();
-    if (lower.startsWith(catName.toLowerCase())) {
-      const nextChar = trimmed[catName.length];
-      if (nextChar === undefined || /\s/.test(nextChar)) {
-        return {
-          category: cat,
-          rest: normalizeWhitespace(trimmed.slice(catName.length)),
-        };
+  // 2. #category
+  let category: CategoryRecord | null = null;
+  let categoryMatchType: CategoryMatchType = "fallback";
+  let categoryMatchedBy: string | null = null;
+  let unmatchedHashtag: string | null = null;
+  const hash = extractMention(work, "#", expenseCategories);
+  if (hash) {
+    tokens.push({ type: "category", start: hash.start, end: hash.end });
+    work = mask(work, hash.start, hash.end);
+    if (hash.item) {
+      category = hash.item;
+      categoryMatchType = "hashtag";
+    } else {
+      unmatchedHashtag = hash.unmatched;
+    }
+  }
+
+  // 3. @account
+  let account: AccountRecord | null = null;
+  let accountMatchType: ParsedQuickExpense["accountMatchType"] = "default";
+  let unmatchedMention: string | null = null;
+  const at = extractMention(work, "@", accounts);
+  if (at) {
+    tokens.push({ type: "account", start: at.start, end: at.end });
+    work = mask(work, at.start, at.end);
+    if (at.item) {
+      account = at.item;
+      accountMatchType = "mention";
+    } else {
+      unmatchedMention = at.unmatched;
+    }
+  }
+  if (!account) {
+    account =
+      accounts.find((a) => a.id === options.defaultAccountId) ??
+      accounts[0] ??
+      null;
+  }
+
+  // 4 + 5. Date, then amount. If a bare 4-digit year swallowed the only
+  // number ("25 aug 2000 rent"), retry reading it as the amount instead.
+  let date = parseNaturalDate(work, referenceDate);
+  let afterDate = date ? mask(work, date.start, date.end) : work;
+  let amountMatch = extractAmount(afterDate);
+  if (date?.bareYear && !amountMatch) {
+    const retry = parseNaturalDate(work, referenceDate, { allowBareYear: false });
+    if (retry) {
+      const retryRest = mask(work, retry.start, retry.end);
+      const retryAmount = extractAmount(retryRest);
+      if (retryAmount) {
+        date = retry;
+        afterDate = retryRest;
+        amountMatch = retryAmount;
+      }
+    }
+  }
+  if (date) tokens.push({ type: "date", start: date.start, end: date.end });
+  work = afterDate;
+  if (amountMatch) {
+    tokens.push({ type: "amount", start: amountMatch.start, end: amountMatch.end });
+    work = mask(work, amountMatch.start, amountMatch.end);
+  }
+
+  // 6. Title = whatever is left.
+  const title = normalizeWhitespace(work);
+  const words = wordsWithSpans(work);
+
+  // 7. Category inference when no #tag matched: learned hint → keyword.
+  if (!category && !unmatchedHashtag) {
+    const hints = options.hints ?? {};
+    for (const w of words) {
+      const key = hintKey(w.word);
+      const hinted = key ? hints[key] : undefined;
+      const hintedCategory = hinted
+        ? expenseCategories.find((c) => c.id === hinted)
+        : undefined;
+      if (hintedCategory) {
+        category = hintedCategory;
+        categoryMatchType = "learned";
+        categoryMatchedBy = w.word;
+        tokens.push({ type: "keyword", start: w.start, end: w.end });
+        break;
       }
     }
   }
 
-  const firstSpace = trimmed.search(/\s/);
-  const firstWord = firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace);
-  const restAfterFirst =
-    firstSpace === -1 ? "" : normalizeWhitespace(trimmed.slice(firstSpace + 1));
-
-  const matched = matchExpenseCategory(firstWord, expenseCategories, {
-    minPrefixLength: 3,
-  });
-
-  if (!matched) {
-    return { category: null, rest: trimmed };
+  if (!category && !unmatchedHashtag && words.length > 0) {
+    // First word by prefix ("groc" → Groceries), else any word equal to the
+    // first word of a category name ("uber to office transport").
+    const first = words[0];
+    const firstKey = hintKey(first.word);
+    // Prefix / word-start only — substring matches are too loose for un-tagged text.
+    const firstCat =
+      firstKey.length >= 3
+        ? (expenseCategories
+            .map((c) => ({ c, s: scoreName(c.name, firstKey) }))
+            .filter((x) => x.s !== null && x.s <= 2)
+            .sort((a, b) => a.s! - b.s!)[0]?.c ?? null)
+        : null;
+    let keyword: { w: typeof first; cat: CategoryRecord } | null = firstCat
+      ? { w: first, cat: firstCat }
+      : null;
+    if (!keyword) {
+      for (const w of words.slice(1)) {
+        const key = hintKey(w.word);
+        if (key.length < 4) continue;
+        const cat = expenseCategories.find((c) => nameWords(c.name)[0] === key);
+        if (cat) {
+          keyword = { w, cat };
+          break;
+        }
+      }
+    }
+    if (keyword) {
+      category = keyword.cat;
+      categoryMatchType = "keyword";
+      categoryMatchedBy = keyword.w.word;
+      tokens.push({ type: "keyword", start: keyword.w.start, end: keyword.w.end });
+    }
   }
 
+  if (!category) {
+    category = fallbackCategory;
+    categoryMatchType = "fallback";
+  }
+
+  const occurredOn = date?.iso ?? formatLocalISODate(referenceDate);
+
   return {
-    category: matched,
-    rest: restAfterFirst,
+    amount: amountMatch?.amount ?? null,
+    occurredOn,
+    dateLabel: describeDate(occurredOn, referenceDate),
+    dateMatched: Boolean(date),
+    date,
+    category,
+    categoryMatchType,
+    categoryMatchedBy,
+    unmatchedHashtag,
+    account,
+    accountMatchType,
+    unmatchedMention,
+    title,
+    description,
+    tokens: tokens.sort((a, b) => a.start - b.start),
   };
 }
 
-export function getActiveHashtagQuery(
+/** The `#query` / `@query` currently being typed at the caret, if any. */
+export function getActiveTrigger(
   text: string,
   cursorPos: number,
-): ActiveHashtagMatch | null {
+): ActiveTrigger | null {
   const safeCursor = Math.max(0, Math.min(cursorPos, text.length));
-  const beforeCursor = text.slice(0, safeCursor);
-  const match = beforeCursor.match(/(?:^|\s)#([^\s#]*)$/);
-  if (!match || match.index === undefined) {
-    return null;
-  }
-
-  const hashIndex = match.index + match[0].indexOf("#");
+  const before = text.slice(0, safeCursor);
+  const match = before.match(/(?:^|\s)([#@])([^\s#@]*)$/);
+  if (!match || match.index === undefined) return null;
+  const start = match.index + match[0].indexOf(match[1]);
   return {
-    query: match[1],
-    start: hashIndex,
+    trigger: match[1] as "#" | "@",
+    query: match[2],
+    start,
     end: safeCursor,
   };
 }
 
-export function buildTransactionNote(
-  description: string,
-  inlineNotes: string,
-  extraNotes = "",
-): string {
-  const cleanDesc = normalizeWhitespace(description);
-  const combinedNotes = normalizeWhitespace(
-    [inlineNotes, extraNotes].filter(Boolean).join(" · "),
-  );
-
-  if (cleanDesc && combinedNotes) {
-    return `${cleanDesc} — ${combinedNotes}`;
-  }
-  return cleanDesc || combinedNotes;
+/** Back-compat helper for `#` only. */
+export function getActiveHashtagQuery(text: string, cursorPos: number) {
+  const active = getActiveTrigger(text, cursorPos);
+  if (!active || active.trigger !== "#") return null;
+  return { query: active.query, start: active.start, end: active.end };
 }
 
-export function parseQuickExpense(
-  rawInput: string,
-  categories: CategoryRecord[],
-  referenceDate: Date = new Date(),
-): ParsedQuickExpense {
-  const expenseCategories = categories.filter((c) => c.kind === "expense");
-  const fallbackCategory =
-    expenseCategories.find((c) => c.name.trim().toLowerCase() === "other") ??
-    expenseCategories[0] ??
-    null;
-
-  const { mainText, inlineNotes } = splitInlineNotes(rawInput);
-
-  // 1. Extract explicit #category first so multi-word names & tags don't interfere
-  const hashResult = extractHashtagCategory(mainText, expenseCategories);
-
-  // 2. Extract date (before amount so 8-digit DDMMYYYY like 19052000 is not read as amount)
-  const dateResult = extractDateToken(hashResult.rest, referenceDate);
-
-  // 3. Extract amount
-  const amountResult = extractAmountToken(dateResult.rest);
-
-  // 4. If no #hashtag was provided, try matching leading positional category keyword
-  let category: CategoryRecord | null = hashResult.category;
-  let categoryMatchType: ParsedQuickExpense["categoryMatchType"] = "fallback";
-  let description = normalizeWhitespace(amountResult.rest);
-
-  if (hashResult.foundHashtag) {
-    if (hashResult.category) {
-      categoryMatchType = "hashtag";
-    } else {
-      category = fallbackCategory;
-      categoryMatchType = "fallback";
-    }
-  } else {
-    const kwResult = extractLeadingKeywordCategory(
-      description,
-      expenseCategories,
-    );
-    if (kwResult.category) {
-      category = kwResult.category;
-      categoryMatchType = "keyword";
-      description = kwResult.rest;
-    } else {
-      category = fallbackCategory;
-      categoryMatchType = "fallback";
-    }
-  }
-
-  return {
-    amount: amountResult.amount,
-    occurredOn: dateResult.occurredOn,
-    dateLabel: formatDateLabel(dateResult.occurredOn, referenceDate),
-    dateMatched: dateResult.dateMatched,
-    category,
-    categoryMatchType,
-    unmatchedHashtag: hashResult.unmatchedHashtag,
-    description,
-    inlineNotes,
-  };
+/** "coffee beans" → "Coffee beans" — used when creating a category from `#coffee`. */
+export function toCategoryName(raw: string): string {
+  const clean = raw.replace(/[-_]+/g, " ").trim().slice(0, 30);
+  return clean ? clean[0].toUpperCase() + clean.slice(1) : clean;
 }

@@ -29,7 +29,7 @@ import {
   QuickAddProvider,
   useQuickAdd,
 } from "@/components/features/transactions/quick-add-provider";
-import { QuickExpenseModal } from "@/components/features/transactions/quick-expense-modal";
+import { QuickExpenseModal } from "@/components/features/transactions/quick-expense/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
 import { createClient } from "@/lib/supabase/client";
 import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";

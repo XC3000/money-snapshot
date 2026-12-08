@@ -25,6 +25,11 @@ export interface OptimisticTransactionEvent {
 
 type Listener = (event: OptimisticTransactionEvent) => void;
 
+export interface QuickExpenseDefaults {
+  /** Pre-selected date (yyyy-MM-dd), e.g. the day selected in Month view. */
+  date?: string;
+}
+
 interface QuickAddContextValue {
   accounts: AccountRecord[];
   categories: CategoryRecord[];
@@ -33,7 +38,8 @@ interface QuickAddContextValue {
   close: () => void;
   isOpen: boolean;
   isQuickExpenseOpen: boolean;
-  openQuickExpense: () => void;
+  quickExpenseDefaults: QuickExpenseDefaults;
+  openQuickExpense: (defaults?: QuickExpenseDefaults) => void;
   closeQuickExpense: () => void;
   editing: TransactionRecord | null;
   defaultKind: TransactionKind;
@@ -59,6 +65,8 @@ export function QuickAddProvider({
     useState<CategoryRecord[]>(initialCategories);
   const [isOpen, setIsOpen] = useState(false);
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
+  const [quickExpenseDefaults, setQuickExpenseDefaults] =
+    useState<QuickExpenseDefaults>({});
   const [editing, setEditing] = useState<TransactionRecord | null>(null);
   const [defaultKind, setDefaultKind] = useState<TransactionKind>("expense");
 
@@ -88,7 +96,13 @@ export function QuickAddProvider({
     setIsOpen(false);
   }, []);
 
-  const openQuickExpense = useCallback(() => {
+  const openQuickExpense = useCallback((defaults?: QuickExpenseDefaults) => {
+    // Guard against being wired straight to onClick (receives an event).
+    const date =
+      defaults && typeof defaults === "object" && "date" in defaults
+        ? defaults.date
+        : undefined;
+    setQuickExpenseDefaults(date ? { date } : {});
     setIsOpen(false);
     setIsQuickExpenseOpen(true);
   }, []);
@@ -131,6 +145,7 @@ export function QuickAddProvider({
       close,
       isOpen,
       isQuickExpenseOpen,
+      quickExpenseDefaults,
       openQuickExpense,
       closeQuickExpense,
       editing,
@@ -148,6 +163,7 @@ export function QuickAddProvider({
       close,
       isOpen,
       isQuickExpenseOpen,
+      quickExpenseDefaults,
       openQuickExpense,
       closeQuickExpense,
       editing,

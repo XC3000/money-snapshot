@@ -58,7 +58,7 @@ export function SpendingByCategoryCard({
           title={`No ${monthName} expenses yet`}
           message="Log an expense to see how your spending breaks down across categories."
           ctaLabel="Quick add expense"
-          onAction={openQuickExpense}
+          onAction={() => openQuickExpense()}
         />
       ) : (
         <div className="flex flex-col gap-5">

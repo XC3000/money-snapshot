@@ -46,7 +46,7 @@ export function SelectedDayPanel({
       action={
         <button
           type="button"
-          onClick={openQuickExpense}
+          onClick={() => openQuickExpense({ date: dateIso })}
           aria-label="Quick add expense"
           title="Quick add expense"
           className="press inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"

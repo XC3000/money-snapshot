@@ -1,176 +1,215 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { describe, it } from "node:test";
-import type { CategoryRecord } from "@/lib/types/finance";
+import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
 import type * as QuickExpenseModule from "./quick-expense";
 
 const require = createRequire(import.meta.url);
 const {
-  buildTransactionNote,
   filterExpenseCategories,
-  getActiveHashtagQuery,
+  getActiveTrigger,
   parseQuickExpense,
+  toCategoryName,
 } = require("./quick-expense.ts") as typeof QuickExpenseModule;
 
+function cat(id: string, name: string, kind: "expense" | "income" = "expense"): CategoryRecord {
+  return { id, name, kind, icon: "tag", color: "ink-2", is_default: true };
+}
+
 const CATEGORIES: CategoryRecord[] = [
-  {
-    id: "cat-food",
-    name: "Food & Dining",
-    kind: "expense",
-    icon: "utensils",
-    color: "ink-2",
-    is_default: true,
-  },
-  {
-    id: "cat-groceries",
-    name: "Groceries",
-    kind: "expense",
-    icon: "shopping-basket",
-    color: "ink-2",
-    is_default: true,
-  },
-  {
-    id: "cat-transport",
-    name: "Transport",
-    kind: "expense",
-    icon: "car",
-    color: "ink-2",
-    is_default: true,
-  },
-  {
-    id: "cat-bills",
-    name: "Bills & Utilities",
-    kind: "expense",
-    icon: "receipt",
-    color: "ink-2",
-    is_default: true,
-  },
-  {
-    id: "cat-other",
-    name: "Other",
-    kind: "expense",
-    icon: "tag",
-    color: "ink-2",
-    is_default: true,
-  },
-  {
-    id: "cat-salary",
-    name: "Salary",
-    kind: "income",
-    icon: "briefcase",
-    color: "ink-2",
-    is_default: true,
-  },
+  cat("cat-food", "Food & Dining"),
+  cat("cat-groceries", "Groceries"),
+  cat("cat-transport", "Transport"),
+  cat("cat-bills", "Bills & Utilities"),
+  cat("cat-other", "Other"),
+  cat("cat-salary", "Salary", "income"),
 ];
 
-// Reference local date: 2026-12-08
-const REF = new Date(2026, 11, 8, 12, 0, 0);
+function acct(id: string, name: string, archived = false): AccountRecord {
+  return {
+    id,
+    name,
+    type: "bank",
+    opening_balance: 0,
+    current_balance: 0,
+    archived,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+const ACCOUNTS: AccountRecord[] = [
+  acct("acc-hdfc", "HDFC Bank"),
+  acct("acc-cash", "Cash"),
+  acct("acc-old", "Old Card", true),
+];
+
+// Reference: Wednesday 9 Dec 2026.
+const REF = new Date(2026, 11, 9, 12, 0, 0);
+
+function parse(input: string, extra: Partial<QuickExpenseModule.QuickParseOptions> = {}) {
+  return parseQuickExpense(input, {
+    categories: CATEGORIES,
+    accounts: ACCOUNTS,
+    referenceDate: REF,
+    ...extra,
+  });
+}
+
+function tokenText(input: string, parsed: QuickExpenseModule.ParsedQuickExpense) {
+  return parsed.tokens.map((t) => `${t.type}:${input.slice(t.start, t.end)}`);
+}
 
 describe("parseQuickExpense", () => {
-  it("parses amount, today, #hashtag category, and description", () => {
-    const parsed = parseQuickExpense(
-      "450 today #Food Swiggy dinner",
-      CATEGORIES,
-      REF,
-    );
+  it("parses amount, natural date, #category, title and // description", () => {
+    const input = "450 25 August #food Swiggy dinner // split with Ana";
+    const parsed = parse(input);
 
     assert.equal(parsed.amount, 450);
-    assert.equal(parsed.occurredOn, "2026-12-08");
-    assert.equal(parsed.dateLabel, "Today");
+    assert.equal(parsed.occurredOn, "2026-08-25");
     assert.equal(parsed.dateMatched, true);
     assert.equal(parsed.category?.id, "cat-food");
     assert.equal(parsed.categoryMatchType, "hashtag");
-    assert.equal(parsed.description, "Swiggy dinner");
-    assert.equal(parsed.inlineNotes, "");
+    assert.equal(parsed.title, "Swiggy dinner");
+    assert.equal(parsed.description, "split with Ana");
+    assert.deepEqual(tokenText(input, parsed), [
+      "amount:450",
+      "date:25 August",
+      "category:#food",
+      "separator://",
+    ]);
   });
 
-  it("parses yesterday, positional category keyword, and inline // notes", () => {
-    const parsed = parseQuickExpense(
-      "1200 yesterday groceries Weekly veggies // bigbasket",
-      CATEGORIES,
-      REF,
-    );
-
-    assert.equal(parsed.amount, 1200);
-    assert.equal(parsed.occurredOn, "2026-12-07");
-    assert.equal(parsed.dateLabel, "Yesterday");
-    assert.equal(parsed.category?.id, "cat-groceries");
-    assert.equal(parsed.categoryMatchType, "keyword");
-    assert.equal(parsed.description, "Weekly veggies");
-    assert.equal(parsed.inlineNotes, "bigbasket");
-    assert.equal(
-      buildTransactionNote(parsed.description, parsed.inlineNotes),
-      "Weekly veggies — bigbasket",
-    );
+  it("rolls year-less future dates to last year", () => {
+    const parsed = parse("300 25 dec coffee");
+    assert.equal(parsed.occurredOn, "2025-12-25");
+    assert.equal(parsed.date?.rolledBack, true);
+    assert.equal(parsed.title, "coffee");
   });
 
-  it("disambiguates 'date 19052000' DDMMYYYY from amount", () => {
-    const parsed = parseQuickExpense(
-      "500 date 19052000 #Transport Metro card",
-      CATEGORIES,
-      REF,
-    );
-
-    assert.equal(parsed.amount, 500);
-    assert.equal(parsed.occurredOn, "2000-05-19");
-    assert.equal(parsed.dateMatched, true);
-    assert.equal(parsed.category?.id, "cat-transport");
-    assert.equal(parsed.description, "Metro card");
-  });
-
-  it("supports bare 8-digit DDMMYYYY date, tomorrow, currency symbol, commas, and multi-word #category", () => {
-    const parsed = parseQuickExpense(
-      "₹1,250.50 tomorrow #Bills & Utilities Electricity bill",
-      CATEGORIES,
-      REF,
-    );
-
+  it("supports 12th / ordinals, and date before amount", () => {
+    const parsed = parse("12th december 1,250.50 electricity #bills & utilities");
+    assert.equal(parsed.occurredOn, "2025-12-12");
     assert.equal(parsed.amount, 1250.5);
-    assert.equal(parsed.occurredOn, "2026-12-09");
-    assert.equal(parsed.dateLabel, "Tomorrow");
     assert.equal(parsed.category?.id, "cat-bills");
-    assert.equal(parsed.description, "Electricity bill");
+    assert.equal(parsed.title, "electricity");
 
-    const bareCompact = parseQuickExpense("250 19052000 Coffee", CATEGORIES, REF);
-    assert.equal(bareCompact.amount, 250);
-    assert.equal(bareCompact.occurredOn, "2000-05-19");
-    assert.equal(bareCompact.description, "Coffee");
+    const ordinal = parse("120 12th #transport");
+    assert.equal(ordinal.occurredOn, "2026-11-12");
+    assert.equal(ordinal.amount, 120);
   });
 
-  it("falls back to Other when category is unknown or omitted and never picks income categories", () => {
-    const unmatchedHash = parseQuickExpense(
-      "300 #Coffee Latte",
-      CATEGORIES,
-      REF,
-    );
-    assert.equal(unmatchedHash.category?.id, "cat-other");
-    assert.equal(unmatchedHash.categoryMatchType, "fallback");
-    assert.equal(unmatchedHash.unmatchedHashtag, "Coffee");
-    assert.equal(unmatchedHash.description, "Latte");
-
-    const noCategory = parseQuickExpense("300 salary bonus", CATEGORIES, REF);
-    assert.equal(noCategory.category?.id, "cat-other");
-    assert.equal(noCategory.categoryMatchType, "fallback");
-    assert.equal(noCategory.description, "salary bonus");
-  });
-
-  it("ignores invalid calendar dates such as 31022026", () => {
-    const parsed = parseQuickExpense(
-      "400 date 31022026 snacks",
-      CATEGORIES,
-      REF,
-    );
-    assert.equal(parsed.amount, 400);
-    assert.equal(parsed.occurredOn, "2026-12-08");
+  it("keeps 'tomorrow' as plain title text and defaults to today", () => {
+    const parsed = parse("500 tomorrow party");
     assert.equal(parsed.dateMatched, false);
+    assert.equal(parsed.occurredOn, "2026-12-09");
+    assert.equal(parsed.dateLabel, "Today");
+    assert.equal(parsed.title, "tomorrow party");
   });
 
-  it("detects active #hashtag queries and filters expense categories", () => {
-    const input = "450 today #fo";
-    const active = getActiveHashtagQuery(input, input.length);
-    assert.deepEqual(active, { query: "fo", start: 10, end: 13 });
+  it("flags explicit future dates", () => {
+    const parsed = parse("500 25 dec 2026 gift");
+    assert.equal(parsed.date?.isFuture, true);
+    assert.equal(parsed.amount, 500);
+  });
 
-    const matches = filterExpenseCategories("fo", CATEGORIES.filter((c) => c.kind === "expense"));
+  it("reads a trailing 4-digit number as the amount when nothing else is", () => {
+    const parsed = parse("25 aug 2000 rent");
+    assert.equal(parsed.amount, 2000);
+    assert.equal(parsed.occurredOn, "2026-08-25");
+    assert.equal(parsed.title, "rent");
+  });
+
+  it("understands currency and shorthand amounts", () => {
+    assert.equal(parse("₹ 99 tea").amount, 99);
+    assert.equal(parse("rs450 lunch").amount, 450);
+    assert.equal(parse("rs. 450 lunch").amount, 450);
+    assert.equal(parse("450/- lunch").amount, 450);
+    assert.equal(parse("1.5k shoes").amount, 1500);
+    assert.equal(parse("2L car").amount, 200000);
+    assert.equal(parse("5 km auto").amount, 5);
+  });
+
+  it("matches @account mentions including multi-word names; skips archived", () => {
+    const multi = parse("80 @hdfc bank auto");
+    assert.equal(multi.account?.id, "acc-hdfc");
+    assert.equal(multi.accountMatchType, "mention");
+    assert.equal(multi.title, "auto");
+
+    const short = parse("80 @cash auto");
+    assert.equal(short.account?.id, "acc-cash");
+
+    const archived = parse("80 @old auto");
+    assert.equal(archived.account?.id, "acc-hdfc");
+    assert.equal(archived.accountMatchType, "default");
+    assert.equal(archived.unmatchedMention, "old");
+  });
+
+  it("uses the remembered default account when no mention", () => {
+    assert.equal(parse("80 auto", { defaultAccountId: "acc-cash" }).account?.id, "acc-cash");
+    assert.equal(parse("80 auto", { defaultAccountId: "missing" }).account?.id, "acc-hdfc");
+  });
+
+  it("reports unmatched hashtags so the UI can offer to create them", () => {
+    const parsed = parse("300 #coffee Latte");
+    assert.equal(parsed.unmatchedHashtag, "coffee");
+    assert.equal(parsed.category?.id, "cat-other");
+    assert.equal(parsed.categoryMatchType, "fallback");
+    assert.equal(parsed.title, "Latte");
+    assert.equal(toCategoryName("coffee-beans"), "Coffee beans");
+  });
+
+  it("prefers learned hints over keyword guesses, and keeps the word in the title", () => {
+    const parsed = parse("450 swiggy dinner", { hints: { swiggy: "cat-food" } });
+    assert.equal(parsed.category?.id, "cat-food");
+    assert.equal(parsed.categoryMatchType, "learned");
+    assert.equal(parsed.categoryMatchedBy, "swiggy");
+    assert.equal(parsed.title, "swiggy dinner");
+
+    const stale = parse("450 swiggy dinner", { hints: { swiggy: "deleted-cat" } });
+    assert.equal(stale.categoryMatchType, "fallback");
+  });
+
+  it("infers category from keywords without stripping them from the title", () => {
+    const first = parse("1200 yesterday groceries weekly veggies");
+    assert.equal(first.occurredOn, "2026-12-08");
+    assert.equal(first.category?.id, "cat-groceries");
+    assert.equal(first.categoryMatchType, "keyword");
+    assert.equal(first.title, "groceries weekly veggies");
+
+    const later = parse("150 uber to office transport");
+    assert.equal(later.category?.id, "cat-transport");
+
+    // Substrings and income categories never match.
+    assert.equal(parse("40 tea").categoryMatchType, "fallback");
+    assert.equal(parse("300 salary bonus").category?.id, "cat-other");
+  });
+
+  it("supports the | separator and an empty title", () => {
+    const parsed = parse("90 #food | office snacks");
+    assert.equal(parsed.title, "");
+    assert.equal(parsed.description, "office snacks");
+  });
+});
+
+describe("getActiveTrigger & filtering", () => {
+  it("detects # and @ at the caret", () => {
+    const input = "450 today #fo";
+    assert.deepEqual(getActiveTrigger(input, input.length), {
+      trigger: "#",
+      query: "fo",
+      start: 10,
+      end: 13,
+    });
+    const at = "450 @hd";
+    assert.equal(getActiveTrigger(at, at.length)?.trigger, "@");
+    assert.equal(getActiveTrigger("450 lunch", 9), null);
+  });
+
+  it("ranks categories by prefix", () => {
+    const matches = filterExpenseCategories(
+      "fo",
+      CATEGORIES.filter((c) => c.kind === "expense"),
+    );
     assert.equal(matches[0]?.id, "cat-food");
   });
 });
