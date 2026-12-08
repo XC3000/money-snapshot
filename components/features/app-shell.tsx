@@ -1,20 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
 import {
   ArrowLeftRight,
   CalendarDays,
+  ChevronsUpDown,
   LayoutGrid,
+  Loader2,
+  LogOut,
   PiggyBank,
   Plus,
   UserRound,
   Wallet,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
 import { OfflineBanner } from "@/components/ui/offline-banner";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   QuickAddProvider,
@@ -22,6 +31,7 @@ import {
 } from "@/components/features/transactions/quick-add-provider";
 import { QuickExpenseModal } from "@/components/features/transactions/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
+import { createClient } from "@/lib/supabase/client";
 import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 
@@ -214,22 +224,12 @@ function ShellInner({
           })}
         </nav>
 
-        <Link
-          href="/profile"
-          className="mt-auto flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-        >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
-            {initials}
-          </span>
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-medium">{displayLabel}</span>
-            {userEmail ? (
-              <span className="truncate text-xs text-muted-foreground">
-                {userEmail}
-              </span>
-            ) : null}
-          </span>
-        </Link>
+        <UserMenuPopover
+          variant="sidebar"
+          initials={initials}
+          displayLabel={displayLabel}
+          userEmail={userEmail}
+        />
       </aside>
 
       {/* Main Column */}
@@ -238,13 +238,12 @@ function ShellInner({
           <Logo />
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <Link
-              href="/profile"
-              aria-label="Profile"
-              className="flex size-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
-            >
-              {initials}
-            </Link>
+            <UserMenuPopover
+              variant="avatar"
+              initials={initials}
+              displayLabel={displayLabel}
+              userEmail={userEmail}
+            />
           </div>
         </header>
 
@@ -312,5 +311,119 @@ function ShellInner({
         </ul>
       </nav>
     </div>
+  );
+}
+
+function UserMenuPopover({
+  variant,
+  initials,
+  displayLabel,
+  userEmail,
+}: {
+  variant: "sidebar" | "avatar";
+  initials: string;
+  displayLabel: string;
+  userEmail?: string | null;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      setOpen(false);
+      toast.success("Signed out");
+      router.push("/login");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-label="Account menu"
+        className={
+          variant === "sidebar"
+            ? "press mt-auto flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            : "press flex size-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        }
+      >
+        {variant === "sidebar" ? (
+          <>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
+              {initials}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm font-medium">
+                {displayLabel}
+              </span>
+              {userEmail ? (
+                <span className="truncate text-xs text-muted-foreground">
+                  {userEmail}
+                </span>
+              ) : null}
+            </span>
+            <ChevronsUpDown
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </>
+        ) : (
+          initials
+        )}
+      </PopoverTrigger>
+
+      <PopoverContent
+        side={variant === "sidebar" ? "top" : "bottom"}
+        align={variant === "sidebar" ? "start" : "end"}
+        sideOffset={8}
+        className="w-60 gap-1 rounded-2xl p-1.5"
+      >
+        <div className="flex flex-col px-2.5 py-2">
+          <span className="truncate text-sm font-medium text-foreground">
+            {displayLabel}
+          </span>
+          {userEmail ? (
+            <span className="truncate text-xs text-muted-foreground">
+              {userEmail}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="h-px bg-border" />
+
+        <Link
+          href="/profile"
+          onClick={() => setOpen(false)}
+          className="press flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <UserRound className="size-4 text-muted-foreground" aria-hidden="true" />
+          Profile
+        </Link>
+
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={handleSignOut}
+          className="press flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+        >
+          {signingOut ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <LogOut className="size-4" aria-hidden="true" />
+          )}
+          Sign out
+        </button>
+      </PopoverContent>
+    </Popover>
   );
 }
