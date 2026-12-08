@@ -1,0 +1,103 @@
+"use client";
+
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { X } from "lucide-react";
+import { cn } from "cn";
+import { VAULT_REDUCED_TRANSITION, VAULT_SHEET_SPRING } from "@/lib/motion";
+
+const Dialog = DialogPrimitive.Root;
+const DialogTrigger = DialogPrimitive.Trigger;
+const DialogClose = DialogPrimitive.Close;
+const DialogTitle = DialogPrimitive.Title;
+const DialogDescription = DialogPrimitive.Description;
+
+interface DialogContentProps {
+  open: boolean;
+  children: React.ReactNode;
+  className?: string;
+  closeLabel?: string;
+}
+
+function DialogContent({
+  open,
+  children,
+  className,
+  closeLabel = "Close dialog",
+}: DialogContentProps) {
+  const prefersReducedMotion = useReducedMotion();
+
+  return (
+    <AnimatePresence>
+      {open ? (
+        <DialogPrimitive.Portal keepMounted>
+          <DialogPrimitive.Backdrop
+            render={
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={VAULT_REDUCED_TRANSITION}
+                className="fixed inset-0 z-50 bg-[rgb(11_11_13/0.4)] backdrop-blur-sm"
+              />
+            }
+          />
+          <DialogPrimitive.Popup
+            render={
+              <motion.div
+                initial={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, scale: 0.96, y: 12 }
+                }
+                animate={
+                  prefersReducedMotion
+                    ? { opacity: 1 }
+                    : { opacity: 1, scale: 1, y: 0 }
+                }
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, scale: 0.96, y: 12 }
+                }
+                transition={
+                  prefersReducedMotion
+                    ? VAULT_REDUCED_TRANSITION
+                    : VAULT_SHEET_SPRING
+                }
+                className={cn(
+                  "raised fixed top-1/2 left-1/2 z-50 w-[calc(100%-2.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-card)] p-6 outline-none",
+                  className,
+                )}
+              />
+            }
+          >
+            <DialogPrimitive.Close
+              aria-label={closeLabel}
+              className="absolute top-4 right-4 flex size-9 items-center justify-center rounded-full bg-surface-3 text-ink-2 transition-colors hover:text-ink"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </DialogPrimitive.Close>
+            {children}
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Portal>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div className={cn("flex flex-col gap-1.5 pr-8", className)} {...props} />
+  );
+}
+
+export {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogClose,
+};

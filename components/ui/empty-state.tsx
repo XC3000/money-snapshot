@@ -19,7 +19,7 @@ interface EmptyStateProps {
 }
 
 /**
- * Concise Vault empty state with a single champagne-gold call-to-action.
+ * Concise Vault empty state with a single gold call-to-action.
  */
 export function EmptyState({
   message,
@@ -70,7 +70,7 @@ export function EmptyState({
           prefersReducedMotion ? VAULT_REDUCED_TRANSITION : VAULT_PRESS_SPRING
         }
         className={cn(
-          "mt-5 h-11 rounded-[var(--radius-btn)] bg-gold px-5 text-[15px] font-medium text-bg transition-shadow",
+          "mt-5 h-11 rounded-[var(--radius-btn)] bg-gold px-5 text-[15px] font-medium text-primary-foreground transition-shadow",
           isPressed && "pressed",
         )}
       >

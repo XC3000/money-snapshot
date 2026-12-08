@@ -238,7 +238,7 @@ export function AddTransactionSheet({
                       ? VAULT_REDUCED_TRANSITION
                       : VAULT_PRESS_SPRING
                   }
-                  className="mt-2 h-12 w-full rounded-[var(--radius-btn)] bg-gold text-[15px] font-medium text-bg transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+                  className="mt-2 h-12 w-full rounded-[var(--radius-btn)] bg-gold text-[15px] font-medium text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {isSaving ? "Saving..." : "Save transaction"}
                 </motion.button>
