@@ -1,39 +1,36 @@
 "use client";
 
-import { useState } from "react";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[transform,background-color,box-shadow,opacity] duration-150 outline-none select-none focus-visible:border-gold focus-visible:ring-2 focus-visible:ring-gold/60 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-out [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "press group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground hover:opacity-90",
-        gold:
-          "bg-gold text-primary-foreground hover:opacity-90 shadow-sm",
+        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        gold: "bg-gold text-gold-foreground shadow-sm hover:brightness-105",
         outline:
-          "border-line bg-surface-1 text-ink hover:bg-surface-2 aria-expanded:bg-surface-2",
+          "border-border bg-background hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
-          "bg-surface-2 text-ink border-line hover:bg-surface-3",
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
-          "text-ink-2 hover:bg-surface-2 hover:text-ink aria-expanded:bg-surface-2",
+          "hover:bg-muted hover:text-foreground dark:hover:bg-muted/50",
         destructive:
-          "border-out/30 bg-surface-2 text-out hover:bg-surface-3",
-        link: "text-ink underline-offset-4 hover:underline",
+          "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30",
+        link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4",
-        xs: "h-7 rounded-[10px] px-2.5 text-xs",
-        sm: "h-8 rounded-[12px] px-3 text-xs",
-        lg: "h-12 px-5 text-[15px]",
-        icon: "size-10",
-        "icon-xs": "size-7 rounded-[10px]",
-        "icon-sm": "size-8 rounded-[12px]",
-        "icon-lg": "size-11",
+        default: "h-9 px-3.5",
+        xs: "h-6 rounded-md px-2 text-xs",
+        sm: "h-8 rounded-md px-2.5 text-xs",
+        lg: "h-11 rounded-xl px-4 text-sm",
+        icon: "size-9",
+        "icon-xs": "size-6 rounded-md",
+        "icon-sm": "size-8 rounded-md",
+        "icon-lg": "size-11 rounded-xl",
       },
     },
     defaultVariants: {
@@ -47,7 +44,6 @@ export interface ButtonProps
   extends ButtonPrimitive.Props,
     VariantProps<typeof buttonVariants> {
   isLoading?: boolean;
-  raised?: boolean;
 }
 
 function Button({
@@ -55,42 +51,15 @@ function Button({
   variant = "default",
   size = "default",
   isLoading = false,
-  raised = false,
   disabled,
   children,
-  onPointerDown,
-  onPointerUp,
-  onPointerCancel,
-  onPointerLeave,
   ...props
 }: ButtonProps) {
-  const [isPressed, setIsPressed] = useState(false);
-
   return (
     <ButtonPrimitive
       data-slot="button"
       disabled={disabled || isLoading}
-      onPointerDown={(e) => {
-        setIsPressed(true);
-        onPointerDown?.(e);
-      }}
-      onPointerUp={(e) => {
-        setIsPressed(false);
-        onPointerUp?.(e);
-      }}
-      onPointerCancel={(e) => {
-        setIsPressed(false);
-        onPointerCancel?.(e);
-      }}
-      onPointerLeave={(e) => {
-        setIsPressed(false);
-        onPointerLeave?.(e);
-      }}
-      className={cn(
-        buttonVariants({ variant, size }),
-        raised && (isPressed ? "pressed" : "raised"),
-        className,
-      )}
+      className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     >
       {isLoading ? (

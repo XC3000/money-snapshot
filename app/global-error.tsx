@@ -11,17 +11,17 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <html lang="en">
-      <body className="flex min-h-screen items-center justify-center bg-bg p-6 font-sans text-ink">
+    <html lang="en-IN">
+      <body className="flex min-h-screen items-center justify-center bg-background p-6 font-sans text-foreground">
         <div className="flex w-full max-w-md flex-col gap-4">
           <ErrorState
-            title="Money Snapshot hit an unexpected error"
+            title="Paisa hit an unexpected error"
             message={error.message || "Please try reloading the page."}
             onRetry={reset}
           />
           <Link
             href="/dashboard"
-            className="text-center text-sm text-ink-2 underline underline-offset-4 hover:text-ink"
+            className="text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
           >
             Go to Dashboard
           </Link>

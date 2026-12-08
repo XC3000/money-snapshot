@@ -5,8 +5,10 @@ export default function AppSegmentNotFound() {
   return (
     <Card className="mx-auto max-w-md">
       <CardHeader>
-        <p className="vault-label">Not Found</p>
-        <CardTitle className="font-display text-[32px] leading-[38px]">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Not Found
+        </p>
+        <CardTitle className="font-heading text-3xl font-semibold">
           Screen unavailable
         </CardTitle>
         <CardDescription>
@@ -16,7 +18,7 @@ export default function AppSegmentNotFound() {
       <CardContent>
         <Link
           href="/dashboard"
-          className="inline-flex h-11 items-center justify-center rounded-[var(--radius-btn)] bg-gold px-5 text-sm font-medium text-primary-foreground"
+          className="press inline-flex h-11 items-center justify-center rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground"
         >
           Go to Dashboard
         </Link>

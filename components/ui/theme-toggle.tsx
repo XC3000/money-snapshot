@@ -1,154 +1,131 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Laptop, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
-import { cn } from "cn";
+import { useEffect, useState, type MouseEvent } from "react";
+import { cn } from "@/lib/utils";
 
-type ThemeOption = "system" | "light" | "dark";
+type ThemeChoice = "system" | "light" | "dark";
 
-interface ThemeToggleProps {
-  variant?: "compact" | "segmented";
-  className?: string;
+export function applyThemeWithTransition(
+  next: string,
+  origin?: { x: number; y: number },
+) {
+  return (setTheme: (t: string) => void) => {
+    const startTransition =
+      typeof document.startViewTransition === "function"
+        ? document.startViewTransition.bind(document)
+        : null;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    if (!startTransition || reduce) {
+      setTheme(next);
+      return;
+    }
+
+    const x = origin?.x ?? window.innerWidth / 2;
+    const y = origin?.y ?? window.innerHeight / 2;
+    const radius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+    const transition = startTransition(() => setTheme(next));
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${radius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 550,
+            easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        );
+      })
+      .catch(() => {
+        // Ignore transition cancellation
+      });
+  };
 }
 
-const OPTIONS: { id: ThemeOption; label: string; icon: typeof Sun }[] = [
-  { id: "system", label: "System", icon: Laptop },
-  { id: "light", label: "Light", icon: Sun },
-  { id: "dark", label: "Dark", icon: Moon },
-];
-
-/**
- * System / Light / Dark theme toggle using the View Transitions API to reveal
- * the new theme as an expanding circle (500ms) from the clicked button,
- * falling back to a 200ms cross-fade when unsupported or reduced motion is set.
- */
 export function ThemeToggle({
   variant = "compact",
   className,
-}: ThemeToggleProps) {
-  const { theme, setTheme } = useTheme();
+}: {
+  variant?: "compact" | "segmented";
+  className?: string;
+}) {
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  const currentTheme = (mounted ? theme : "system") as ThemeOption;
-
-  function applyThemeWithTransition(
-    nextTheme: ThemeOption,
-    originEl: HTMLElement | null,
-  ) {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const startTransition =
-      typeof document.startViewTransition === "function"
-        ? document.startViewTransition.bind(document)
-        : null;
-
-    if (!prefersReduced && startTransition && originEl) {
-      const rect = originEl.getBoundingClientRect();
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      const endRadius = Math.hypot(
-        Math.max(x, window.innerWidth - x),
-        Math.max(y, window.innerHeight - y),
-      );
-
-      const transition = startTransition(() => {
-        setTheme(nextTheme);
-      });
-
-      transition.ready
-        .then(() => {
-          document.documentElement.animate(
-            {
-              clipPath: [
-                `circle(0px at ${x}px ${y}px)`,
-                `circle(${endRadius}px at ${x}px ${y}px)`,
-              ],
-            },
-            {
-              duration: 500,
-              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-              pseudoElement: "::view-transition-new(root)",
-            },
-          );
-        })
-        .catch(() => {
-          // Ignore transition cancellation
-        });
-      return;
-    }
-
-    document.documentElement.classList.add("theme-crossfade");
-    setTheme(nextTheme);
-    window.setTimeout(() => {
-      document.documentElement.classList.remove("theme-crossfade");
-    }, 220);
-  }
-
-  if (variant === "compact") {
-    const nextMap: Record<ThemeOption, ThemeOption> = {
-      system: "light",
-      light: "dark",
-      dark: "system",
-    };
-    const nextTheme = nextMap[currentTheme] ?? "dark";
-    const activeOption =
-      OPTIONS.find((item) => item.id === currentTheme) ?? OPTIONS[0];
-    const Icon = activeOption.icon;
+  if (variant === "segmented") {
+    const current = (mounted ? theme : "system") as ThemeChoice;
+    const options: { id: ThemeChoice; label: string }[] = [
+      { id: "system", label: "System" },
+      { id: "light", label: "Light" },
+      { id: "dark", label: "Dark" },
+    ];
 
     return (
-      <button
-        type="button"
-        onClick={(e) => applyThemeWithTransition(nextTheme, e.currentTarget)}
-        aria-label={`Theme: ${activeOption.label}. Switch to ${nextTheme}`}
-        title={`Theme: ${activeOption.label}`}
-        className={cn(
-          "raised inline-flex h-9 items-center gap-2 rounded-[var(--radius-chip)] px-3 text-xs font-medium text-ink transition-transform active:scale-[0.97]",
-          className,
-        )}
+      <div
+        role="radiogroup"
+        aria-label="Color theme"
+        className={cn("flex gap-1 rounded-xl bg-muted p-1", className)}
       >
-        <Icon className="size-3.5 text-ink-2" aria-hidden="true" />
-        <span>{mounted ? activeOption.label : "Theme"}</span>
-      </button>
+        {options.map((opt) => {
+          const active = current === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={(e) =>
+                applyThemeWithTransition(opt.id, {
+                  x: e.clientX,
+                  y: e.clientY,
+                })(setTheme)
+              }
+              className={cn(
+                "press flex-1 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                active && "bg-card text-foreground shadow-sm",
+              )}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
     );
   }
 
+  const toggle = (e: MouseEvent<HTMLButtonElement>) => {
+    const next = resolvedTheme === "dark" ? "light" : "dark";
+    applyThemeWithTransition(next, { x: e.clientX, y: e.clientY })(setTheme);
+  };
+
   return (
-    <div
-      role="radiogroup"
-      aria-label="Color theme"
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label="Toggle dark mode"
       className={cn(
-        "grid grid-cols-3 gap-1 rounded-[var(--radius-btn)] bg-surface-2 p-1",
+        "press relative inline-flex size-9 items-center justify-center overflow-hidden rounded-full border border-border bg-card text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
         className,
       )}
     >
-      {OPTIONS.map((option) => {
-        const Icon = option.icon;
-        const active = currentTheme === option.id;
-        return (
-          <button
-            key={option.id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={`${option.label} theme`}
-            onClick={(e) => applyThemeWithTransition(option.id, e.currentTarget)}
-            className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-[12px] px-2.5 py-2 text-xs font-medium transition-colors",
-              active ? "raised text-ink" : "text-ink-2 hover:text-ink",
-            )}
-          >
-            <Icon className="size-3.5" aria-hidden="true" />
-            <span>{option.label}</span>
-          </button>
-        );
-      })}
-    </div>
+      <Sun className="size-4 rotate-0 scale-100 transition-transform duration-500 dark:-rotate-90 dark:scale-0" />
+      <Moon className="absolute size-4 rotate-90 scale-0 transition-transform duration-500 dark:rotate-0 dark:scale-100" />
+    </button>
   );
 }

@@ -18,4 +18,11 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Design Guidelines
 
-Follow [DESIGN_GUIDELINES.md](./DESIGN_GUIDELINES.md) ("Vault" design system: tokens in `app/globals.css`, `Instrument Serif` / `Geist` / `Geist Mono`, `en-IN` INR formatting, `motion/react` rules, `@base-ui/react` `render` prop patterns, and reusable components in `components/ui/`).
+Follow [DESIGN_GUIDELINES.md](./DESIGN_GUIDELINES.md) (Paisa design system: `oklch` tokens in `app/globals.css`, `Bricolage Grotesque` / `Geist` / `Geist Mono`, `en-IN` INR formatting, `motion/react` & `.press` / `.stagger` rules, `@base-ui/react` `render` prop patterns, and reusable components in `components/ui/`).
+
+## Supabase Migrations
+
+- Store every schema or SQL change as a numbered migration file in `supabase/migrations/` (never rely on manual one-off edits in the dashboard without a matching migration file).
+- After creating or modifying any SQL migration in `supabase/migrations/`, immediately push it to the linked remote Supabase project (`ilkjajawqpeuunlviydm`) using:
+  `pnpm exec supabase --agent no db push --remote --yes`
+- Always verify the push succeeds before concluding work that depends on the new schema.

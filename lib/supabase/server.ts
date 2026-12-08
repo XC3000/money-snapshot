@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 /**
@@ -7,6 +8,8 @@ import { cookies } from "next/headers";
  * it.
  */
 export async function createClient() {
+  // Exclude Supabase auth/session Date.now() checks from prerendering & runtime prefetch
+  await io();
   const cookieStore = await cookies();
 
   return createServerClient(

@@ -1,9 +1,9 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
-import { cn } from "cn";
-import { formatINRParts } from "@/lib/format";
+import { formatINRParts } from "@/lib/format/currency";
 import { VAULT_REDUCED_TRANSITION } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 
 export type MoneyTone = "neutral" | "in" | "out";
 
@@ -17,14 +17,11 @@ interface MoneyAmountProps {
 }
 
 const TONE_CLASS: Record<MoneyTone, string> = {
-  neutral: "text-ink",
-  in: "text-in",
-  out: "text-out",
+  neutral: "text-foreground",
+  in: "text-income",
+  out: "text-expense",
 };
 
-/**
- * Tabular monospace INR currency display with smaller secondary-ink paise.
- */
 export function MoneyAmount({
   amount,
   tone = "neutral",
@@ -44,7 +41,7 @@ export function MoneyAmount({
         highlightGold
           ? prefersReducedMotion
             ? { opacity: 0.5 }
-            : { color: "var(--color-gold)" }
+            : { color: "var(--gold)" }
           : false
       }
       animate={
@@ -54,10 +51,10 @@ export function MoneyAmount({
             : {
                 color:
                   tone === "in"
-                    ? "var(--color-in)"
+                    ? "var(--income)"
                     : tone === "out"
-                      ? "var(--color-out)"
-                      : "var(--color-ink)",
+                      ? "var(--expense)"
+                      : "var(--foreground)",
               }
           : undefined
       }
@@ -68,14 +65,18 @@ export function MoneyAmount({
             : { duration: 0.3, ease: [0.22, 1, 0.36, 1] }
           : undefined
       }
-      className={cn("num inline-flex items-baseline", TONE_CLASS[tone], className)}
+      className={cn(
+        "num inline-flex items-baseline tabular-nums",
+        TONE_CLASS[tone],
+        className,
+      )}
     >
       {sign ? <span>{sign}</span> : null}
       <span>{currency}</span>
       <span>{whole}</span>
       <span
         className={cn(
-          "text-[0.72em] text-ink-2 font-normal",
+          "text-[0.72em] font-normal text-muted-foreground",
           paiseClassName,
         )}
       >

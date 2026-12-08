@@ -1,7 +1,7 @@
 "use client";
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 function Tabs({ className, ...props }: TabsPrimitive.Root.Props) {
   return (
@@ -18,7 +18,7 @@ function TabsList({ className, ...props }: TabsPrimitive.List.Props) {
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "relative inline-grid auto-flow-col rounded-[var(--radius-btn)] bg-surface-2 p-1",
+        "relative inline-grid auto-flow-col rounded-xl bg-muted p-1",
         className,
       )}
       {...props}
@@ -31,7 +31,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     <TabsPrimitive.Tab
       data-slot="tabs-tab"
       className={cn(
-        "relative z-10 inline-flex items-center justify-center rounded-[12px] px-3 py-2 text-sm font-medium text-ink-2 transition-colors outline-none select-none hover:text-ink data-[active]:raised data-[active]:text-ink",
+        "press relative z-10 inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors outline-none select-none hover:text-foreground data-[active]:bg-card data-[active]:text-foreground data-[active]:shadow-sm",
         className,
       )}
       {...props}

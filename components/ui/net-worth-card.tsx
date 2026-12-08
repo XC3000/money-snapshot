@@ -1,139 +1,118 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { animate, motion, useReducedMotion } from "motion/react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import { cn } from "cn";
-import { formatINRParts } from "@/lib/format";
-import {
-  VAULT_CARD_DURATION,
-  VAULT_COUNTUP_DURATION_MS,
-  VAULT_EASE_OUT_SOFT,
-  VAULT_PRESS_SPRING,
-  VAULT_REDUCED_TRANSITION,
-} from "@/lib/motion";
-import { MoneyAmount } from "@/components/ui/money-amount";
+import { CountUp } from "@/components/ui/count-up";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatINR } from "@/lib/format/currency";
+import { cn } from "@/lib/utils";
+
+interface AccountBreakdownItem {
+  label: string;
+  amount: number;
+}
 
 interface NetWorthCardProps {
   amount: number;
   monthlyDelta: number;
   label?: string;
   deltaLabel?: string;
+  breakdown?: AccountBreakdownItem[];
   isLoading?: boolean;
-  onPress?: () => void;
   className?: string;
 }
 
 /**
- * Tactile Vault hero card displaying total net worth (counted up over 900ms)
- * and the monthly delta with semantic in/out indicator.
+ * Emerald hero Net Worth card matching `/Users/richard/Downloads/project`.
  */
 export function NetWorthCard({
   amount,
   monthlyDelta,
-  label = "Net Worth",
+  label = "Net worth",
   deltaLabel = "since last month",
+  breakdown = [],
   isLoading = false,
-  onPress,
   className,
 }: NetWorthCardProps) {
-  const prefersReducedMotion = useReducedMotion();
-  const [displayAmount, setDisplayAmount] = useState(
-    prefersReducedMotion ? amount : 0,
-  );
-  const [isPressed, setIsPressed] = useState(false);
-
-  useEffect(() => {
-    if (isLoading) return;
-    if (prefersReducedMotion) {
-      setDisplayAmount(amount);
-      return;
-    }
-
-    const controls = animate(0, amount, {
-      duration: VAULT_COUNTUP_DURATION_MS / 1000,
-      ease: VAULT_EASE_OUT_SOFT,
-      onUpdate: (latest) => setDisplayAmount(latest),
-    });
-
-    return () => controls.stop();
-  }, [amount, isLoading, prefersReducedMotion]);
-
   if (isLoading) {
     return (
       <section
         aria-busy="true"
         aria-label={label}
         className={cn(
-          "raised rounded-[var(--radius-card)] p-6",
+          "rounded-3xl border border-border bg-card p-6 md:p-7",
           className,
         )}
       >
         <Skeleton className="h-4 w-24" />
-        <Skeleton className="mt-4 h-14 w-56" />
-        <Skeleton className="mt-4 h-5 w-44" />
+        <Skeleton className="mt-3 h-12 w-56" />
+        <Skeleton className="mt-4 h-6 w-48" />
       </section>
     );
   }
 
-  const { sign, currency, whole, paise } = formatINRParts(displayAmount);
-  const isPositive = monthlyDelta >= 0;
-  const DeltaIcon = isPositive ? ArrowUpRight : ArrowDownRight;
-
-  const CardTag = onPress ? motion.button : motion.section;
+  const up = monthlyDelta >= 0;
+  const base = amount - monthlyDelta;
+  const pct = base !== 0 ? monthlyDelta / Math.abs(base) : 0;
 
   return (
-    <CardTag
-      type={onPress ? "button" : undefined}
-      onClick={onPress}
-      onPointerDown={onPress ? () => setIsPressed(true) : undefined}
-      onPointerUp={onPress ? () => setIsPressed(false) : undefined}
-      onPointerCancel={onPress ? () => setIsPressed(false) : undefined}
-      onPointerLeave={onPress ? () => setIsPressed(false) : undefined}
-      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-      animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-      whileTap={onPress && !prefersReducedMotion ? { scale: 0.97 } : undefined}
-      transition={
-        prefersReducedMotion
-          ? VAULT_REDUCED_TRANSITION
-          : {
-              opacity: { duration: VAULT_CARD_DURATION, ease: VAULT_EASE_OUT_SOFT },
-              y: { duration: VAULT_CARD_DURATION, ease: VAULT_EASE_OUT_SOFT },
-              scale: VAULT_PRESS_SPRING,
-            }
-      }
+    <section
+      aria-labelledby="net-worth-title"
       className={cn(
-        "raised w-full rounded-[var(--radius-card)] p-6 text-left",
-        isPressed && "pressed",
-        onPress && "cursor-pointer",
+        "relative flex flex-col gap-5 overflow-hidden rounded-3xl bg-primary p-6 text-primary-foreground md:p-7",
         className,
       )}
     >
-      <p className="vault-label">{label}</p>
-
-      <div className="mt-3 font-display text-[56px] leading-[60px] tracking-tight text-ink tabular-nums">
-        {sign ? <span>{sign}</span> : null}
-        <span>{currency}</span>
-        <span>{whole}</span>
-        <span className="text-[28px] leading-[36px] text-ink-2">
-          {paise}
-        </span>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h2
+            id="net-worth-title"
+            className="text-sm font-medium text-primary-foreground/80"
+          >
+            {label}
+          </h2>
+          <CountUp
+            value={amount}
+            duration={1100}
+            className="font-heading text-4xl font-semibold tracking-tight md:text-5xl"
+          />
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold",
+                up
+                  ? "bg-primary-foreground/15"
+                  : "bg-expense/90 text-primary-foreground",
+              )}
+            >
+              {up ? (
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              ) : (
+                <ArrowDownRight className="size-3.5" aria-hidden="true" />
+              )}
+              {up ? "+" : "−"}
+              {formatINR(Math.abs(monthlyDelta))} (
+              {Math.abs(Math.round(pct * 1000) / 10)}%)
+            </span>
+            <span className="text-primary-foreground/80">{deltaLabel}</span>
+          </p>
+        </div>
       </div>
 
-      <div className="mt-4 flex items-center gap-1.5 text-[15px] leading-[22px]">
-        <DeltaIcon
-          className={cn("size-4 shrink-0", isPositive ? "text-in" : "text-out")}
-          aria-hidden="true"
-        />
-        <MoneyAmount
-          amount={monthlyDelta}
-          tone={isPositive ? "in" : "out"}
-          showPlusSign={isPositive}
-          className="text-[14px] font-medium"
-        />
-        <span className="text-ink-2">{deltaLabel}</span>
-      </div>
-    </CardTag>
+      {breakdown.length > 0 ? (
+        <ul className="flex flex-wrap gap-2">
+          {breakdown.map((b) => (
+            <li
+              key={b.label}
+              className="flex items-center gap-2 rounded-full bg-primary-foreground/12 px-3 py-1.5 text-xs"
+            >
+              <span className="text-primary-foreground/85">{b.label}</span>
+              <span className="font-semibold tabular-nums">
+                {formatINR(b.amount)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

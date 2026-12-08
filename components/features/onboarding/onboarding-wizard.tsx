@@ -1,306 +1,225 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Banknote,
+  ChartLine,
+  CreditCard,
+  Landmark,
+  Loader2,
+  Smartphone,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { completeOnboardingAction } from "@/lib/actions/onboarding";
 import { accountTypeValues } from "@/lib/validation/onboarding";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 type AccountType = (typeof accountTypeValues)[number];
 
-interface DraftAccount {
-  id: string;
-  name: string;
-  type: AccountType;
-  openingBalance: string;
-}
-
-const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
-  bank: "Bank",
-  upi_wallet: "UPI Wallet",
-  cash: "Cash",
-  card: "Credit Card",
-  investment: "Investment",
+const ACCOUNT_TYPE_META: Record<
+  AccountType,
+  { label: string; icon: LucideIcon }
+> = {
+  bank: { label: "Bank", icon: Landmark },
+  cash: { label: "Cash", icon: Banknote },
+  card: { label: "Card", icon: CreditCard },
+  upi_wallet: { label: "UPI wallet", icon: Smartphone },
+  investment: { label: "Investment", icon: ChartLine },
 };
 
-interface OnboardingWizardProps {
+export function OnboardingWizard({
+  initialName,
+}: {
   initialName?: string | null;
-}
-
-export function OnboardingWizard({ initialName }: OnboardingWizardProps) {
+}) {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
-  const [displayName, setDisplayName] = useState(initialName ?? "");
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [accounts, setAccounts] = useState<DraftAccount[]>([
-    {
-      id: "acc-1",
-      name: "Primary Bank",
-      type: "bank",
-      openingBalance: "0",
-    },
-  ]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [name, setName] = useState(initialName ?? "");
+  const [accName, setAccName] = useState("");
+  const [accType, setAccType] = useState<AccountType>("bank");
+  const [opening, setOpening] = useState("");
+  const [pending, setPending] = useState(false);
 
-  function handleNextStep(e: React.FormEvent) {
+  const nextStep = (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = displayName.trim();
-    if (!trimmed) {
-      setNameError("Enter your name or skip this step.");
-      return;
-    }
-    setNameError(null);
     setStep(2);
-  }
+  };
 
-  function addDraftAccount() {
-    if (accounts.length >= 5) return;
-    setAccounts((prev) => [
-      ...prev,
-      {
-        id: `acc-${Date.now()}`,
-        name: "",
-        type: "upi_wallet",
-        openingBalance: "0",
-      },
-    ]);
-  }
+  async function finish(e: FormEvent) {
+    e.preventDefault();
+    const displayName = name.trim() || "Friend";
+    const accounts = accName.trim()
+      ? [
+          {
+            name: accName.trim().slice(0, 40),
+            type: accType,
+            openingBalance: Number(opening) || 0,
+          },
+        ]
+      : [];
 
-  function removeDraftAccount(id: string) {
-    setAccounts((prev) => prev.filter((item) => item.id !== id));
-  }
-
-  function updateDraftAccount(
-    id: string,
-    patch: Partial<Omit<DraftAccount, "id">>,
-  ) {
-    setAccounts((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-    );
-  }
-
-  async function handleFinish(skipAccounts = false) {
-    const trimmedName = displayName.trim() || "Friend";
-    const parsedAccounts = skipAccounts
-      ? []
-      : accounts
-          .filter((a) => a.name.trim().length > 0)
-          .map((a) => ({
-            name: a.name.trim(),
-            type: a.type,
-            openingBalance: Number.parseFloat(a.openingBalance) || 0,
-          }));
-
-    setIsSubmitting(true);
+    setPending(true);
     try {
       const result = await completeOnboardingAction({
-        displayName: trimmedName,
-        accounts: parsedAccounts,
+        displayName: displayName.slice(0, 60),
+        accounts,
       });
-
       if (!result.ok) {
-        toast.error(result.error ?? "Unable to save onboarding details.");
+        toast.error(result.error ?? "Unable to save setup.");
         return;
       }
-
-      toast.success("Your Vault is ready.");
+      toast.success("Your snapshot is ready");
       router.push("/dashboard");
       router.refresh();
     } catch {
       toast.error("Something went wrong while saving.");
     } finally {
-      setIsSubmitting(false);
+      setPending(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-lg py-4">
-      <div className="mb-4 flex items-center justify-between">
-        <p className="vault-label">Step {step} of 2</p>
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard")}
-          className="text-xs font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline"
+    <div className="mx-auto flex max-w-md flex-col gap-8 py-4">
+      <div className="flex items-center justify-between">
+        <div
+          className="flex items-center gap-2"
+          aria-label={`Step ${step} of 2`}
+        >
+          {[1, 2].map((s) => (
+            <span
+              key={s}
+              className={cn(
+                "h-1.5 rounded-full transition-all duration-500",
+                s <= step ? "w-10 bg-primary" : "w-6 bg-muted",
+              )}
+            />
+          ))}
+        </div>
+        <Link
+          href="/dashboard"
+          className="text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           Skip for now
-        </button>
+        </Link>
       </div>
 
       {step === 1 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-display text-[34px] leading-[40px]">
+        <form key="s1" onSubmit={nextStep} className="stagger flex flex-col gap-6">
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium text-primary">Step 1 of 2</p>
+            <h1 className="font-heading text-3xl font-semibold tracking-tight text-balance">
               What should we call you?
-            </CardTitle>
-            <CardDescription>
-              Personalizes your snapshot greeting and profile.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleNextStep} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="onboarding-name">Display name</Label>
-                <Input
-                  id="onboarding-name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Aarav, Priya..."
-                  autoFocus
-                  aria-invalid={Boolean(nameError)}
-                />
-                {nameError ? (
-                  <p className="text-xs text-out">{nameError}</p>
-                ) : null}
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setStep(2)}
-                >
-                  Skip step
-                </Button>
-                <Button type="submit" variant="gold">
-                  Continue
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+            </h1>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="ob-name">Your name</Label>
+            <Input
+              id="ob-name"
+              autoFocus
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Aarav, Priya..."
+              className="h-11"
+            />
+          </div>
+          <Button type="submit" size="lg" className="press h-11">
+            Continue
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Button>
+        </form>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-display text-[34px] leading-[40px]">
-              Add your first accounts
-            </CardTitle>
-            <CardDescription>
-              Start with opening balances so your net worth is accurate today.
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className="flex flex-col gap-4">
-            {accounts.map((account, index) => (
-              <div
-                key={account.id}
-                className="flex flex-col gap-3 rounded-[var(--radius-btn)] border border-line bg-surface-2 p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="vault-label">Account {index + 1}</span>
-                  {accounts.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => removeDraftAccount(account.id)}
-                      aria-label={`Remove account ${index + 1}`}
-                      className="inline-flex size-8 items-center justify-center rounded-full text-ink-2 hover:bg-surface-3 hover:text-out"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`acc-name-${account.id}`}>Name</Label>
-                    <Input
-                      id={`acc-name-${account.id}`}
-                      value={account.name}
-                      onChange={(e) =>
-                        updateDraftAccount(account.id, { name: e.target.value })
-                      }
-                      placeholder="HDFC Savings, Cash..."
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`acc-bal-${account.id}`}>
-                      Opening balance (₹)
-                    </Label>
-                    <Input
-                      id={`acc-bal-${account.id}`}
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      value={account.openingBalance}
-                      onChange={(e) =>
-                        updateDraftAccount(account.id, {
-                          openingBalance: e.target.value,
-                        })
-                      }
-                      className="num"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {accountTypeValues.map((typeOption) => (
-                    <Chip
-                      key={typeOption}
-                      selected={account.type === typeOption}
-                      onClick={() =>
-                        updateDraftAccount(account.id, { type: typeOption })
-                      }
-                    >
-                      {ACCOUNT_TYPE_LABELS[typeOption]}
-                    </Chip>
-                  ))}
-                </div>
-              </div>
-            ))}
-
-            {accounts.length < 5 ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={addDraftAccount}
-                className="w-full"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span>Add another account</span>
-              </Button>
-            ) : null}
-
-            <div className="flex items-center justify-between gap-3 pt-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setStep(1)}
-                disabled={isSubmitting}
-              >
-                Back
-              </Button>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isSubmitting}
-                  onClick={() => handleFinish(true)}
-                >
-                  Skip accounts
-                </Button>
-                <Button
-                  type="button"
-                  variant="gold"
-                  isLoading={isSubmitting}
-                  onClick={() => handleFinish(false)}
-                >
-                  Finish setup
-                </Button>
-              </div>
+        <form key="s2" onSubmit={finish} className="stagger flex flex-col gap-6">
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium text-primary">Step 2 of 2</p>
+            <h1 className="font-heading text-3xl font-semibold tracking-tight text-balance">
+              Add your first account
+            </h1>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Where does most of your money live? You can add more later.
+            </p>
+          </div>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-sm font-medium">Type</legend>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {accountTypeValues.map((t) => {
+                const Meta = ACCOUNT_TYPE_META[t];
+                const on = t === accType;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setAccType(t)}
+                    className={cn(
+                      "press flex flex-col items-center gap-1.5 rounded-xl border border-border bg-card p-3 text-xs font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                      on &&
+                        "border-primary bg-secondary text-secondary-foreground",
+                    )}
+                  >
+                    <Meta.icon className="size-5" aria-hidden="true" />
+                    {Meta.label}
+                  </button>
+                );
+              })}
             </div>
-          </CardContent>
-        </Card>
+          </fieldset>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="ob-acc">Account name</Label>
+            <Input
+              id="ob-acc"
+              value={accName}
+              maxLength={40}
+              onChange={(e) => setAccName(e.target.value)}
+              placeholder="HDFC Savings"
+              className="h-11"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="ob-open">Current balance (₹)</Label>
+            <Input
+              id="ob-open"
+              inputMode="numeric"
+              value={opening}
+              onChange={(e) => setOpening(e.target.value.replace(/[^\d.]/g, ""))}
+              placeholder="25000"
+              className="h-11 tabular-nums"
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="press h-11"
+              onClick={() => setStep(1)}
+              disabled={pending}
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Back
+            </Button>
+            <Button
+              type="submit"
+              variant="gold"
+              size="lg"
+              disabled={pending}
+              className="press h-11 flex-1"
+            >
+              {pending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              Finish setup
+            </Button>
+          </div>
+        </form>
       )}
     </div>
   );

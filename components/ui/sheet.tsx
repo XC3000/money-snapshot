@@ -3,7 +3,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { X } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { VAULT_REDUCED_TRANSITION, VAULT_SHEET_SPRING } from "@/lib/motion";
 
 const Sheet = DialogPrimitive.Root;
@@ -15,20 +15,32 @@ const SheetDescription = DialogPrimitive.Description;
 interface SheetContentProps {
   open: boolean;
   children: React.ReactNode;
+  side?: "right" | "bottom";
   className?: string;
   closeLabel?: string;
 }
 
-/**
- * Vault bottom sheet built on Base UI Dialog with spring slide-up and 40% backdrop blur.
- */
 function SheetContent({
   open,
   children,
+  side = "right",
   className,
   closeLabel = "Close sheet",
 }: SheetContentProps) {
   const prefersReducedMotion = useReducedMotion();
+
+  const motionProps =
+    side === "bottom"
+      ? {
+          initial: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: "100%" },
+          animate: prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 },
+          exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: "100%" },
+        }
+      : {
+          initial: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: "100%" },
+          animate: prefersReducedMotion ? { opacity: 1 } : { opacity: 1, x: 0 },
+          exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: "100%" },
+        };
 
   return (
     <AnimatePresence>
@@ -41,29 +53,23 @@ function SheetContent({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={VAULT_REDUCED_TRANSITION}
-                className="fixed inset-0 z-50 bg-[rgb(11_11_13/0.4)] backdrop-blur-sm"
+                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs"
               />
             }
           />
           <DialogPrimitive.Popup
             render={
               <motion.div
-                initial={
-                  prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: "100%" }
-                }
-                animate={
-                  prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }
-                }
-                exit={
-                  prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: "100%" }
-                }
+                {...motionProps}
                 transition={
                   prefersReducedMotion
                     ? VAULT_REDUCED_TRANSITION
                     : VAULT_SHEET_SPRING
                 }
                 className={cn(
-                  "fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-[var(--radius-card)] border-t border-line bg-surface-1 p-6 pb-8 outline-none",
+                  side === "bottom"
+                    ? "fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-3xl border-t border-border bg-card p-6 pb-8 text-card-foreground shadow-xl outline-none"
+                    : "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-border bg-card text-card-foreground shadow-xl outline-none sm:max-w-md",
                   className,
                 )}
               />
@@ -71,7 +77,7 @@ function SheetContent({
           >
             <DialogPrimitive.Close
               aria-label={closeLabel}
-              className="absolute top-5 right-5 flex size-9 items-center justify-center rounded-full bg-surface-3 text-ink-2 transition-colors hover:text-ink"
+              className="absolute top-4 right-4 z-10 flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
             >
               <X className="size-4" aria-hidden="true" />
             </DialogPrimitive.Close>
@@ -85,7 +91,7 @@ function SheetContent({
 
 function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div className={cn("mb-4 flex flex-col gap-1 pr-10", className)} {...props} />
+    <div className={cn("flex flex-col gap-1 p-4 pr-12", className)} {...props} />
   );
 }
 

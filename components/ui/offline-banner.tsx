@@ -1,22 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { WifiOff } from "lucide-react";
+import { useEffect, useState } from "react";
 
-/**
- * Displays a compact status banner whenever the browser is offline.
- */
 export function OfflineBanner() {
   const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
-    const syncStatus = () => setIsOffline(!navigator.onLine);
-    syncStatus();
-    window.addEventListener("online", syncStatus);
-    window.addEventListener("offline", syncStatus);
+    const sync = () => setIsOffline(!navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
     return () => {
-      window.removeEventListener("online", syncStatus);
-      window.removeEventListener("offline", syncStatus);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
     };
   }, []);
 
@@ -25,13 +22,10 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      aria-live="polite"
-      className="border-b border-line bg-surface-2 px-4 py-2 text-center text-xs text-ink"
+      className="flex items-center justify-center gap-2 bg-gold px-4 py-2 text-sm font-medium text-gold-foreground"
     >
-      <span className="inline-flex items-center gap-1.5">
-        <WifiOff className="size-3.5 text-warn" aria-hidden="true" />
-        You are offline. Changes will wait until your connection returns.
-      </span>
+      <WifiOff className="size-4" aria-hidden="true" />
+      <span>You&apos;re offline. Changes will sync when you reconnect.</span>
     </div>
   );
 }

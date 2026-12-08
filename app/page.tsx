@@ -20,8 +20,8 @@ export default function HomePage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-bg p-6">
-          <Skeleton className="h-44 w-full max-w-md rounded-[var(--radius-card)]" />
+        <div className="flex min-h-screen items-center justify-center bg-background p-6">
+          <Skeleton className="h-44 w-full max-w-md rounded-3xl" />
         </div>
       }
     >

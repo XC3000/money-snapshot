@@ -1,0 +1,175 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "motion/react";
+import { ArrowLeftRight, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  deleteTransactionAction,
+  restoreTransactionAction,
+} from "@/lib/actions/transactions";
+import { formatINR } from "@/lib/format/currency";
+import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
+import { VAULT_REDUCED_TRANSITION } from "@/lib/motion";
+import type { TransactionRecord } from "@/lib/types/finance";
+import { cn } from "@/lib/utils";
+import { useQuickAdd } from "./quick-add-provider";
+
+export function TransactionListRow({
+  tx,
+  showDate = false,
+  showDelete = false,
+  isNew = false,
+}: {
+  tx: TransactionRecord;
+  showDate?: boolean;
+  showDelete?: boolean;
+  isNew?: boolean;
+}) {
+  const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
+  const { categories, accounts, openEdit, emitTransactionEvent } =
+    useQuickAdd();
+
+  const categoryIndex = categories.findIndex((c) => c.id === tx.category_id);
+  const category = categoryIndex >= 0 ? categories[categoryIndex] : undefined;
+  const account = accounts.find((a) => a.id === tx.account_id);
+  const toAccount = accounts.find((a) => a.id === tx.transfer_account_id);
+
+  const Icon =
+    tx.kind === "transfer"
+      ? ArrowLeftRight
+      : getCategoryIcon(category?.icon);
+  const color =
+    tx.kind === "transfer"
+      ? "var(--chart-4)"
+      : resolveCategoryColor(category?.color, category?.icon, Math.max(0, categoryIndex));
+
+  const title = tx.note || category?.name || "Transfer";
+  const subtitle =
+    tx.kind === "transfer"
+      ? `${account?.name ?? "Account"} → ${toAccount?.name ?? "Account"}`
+      : `${category?.name ?? "Uncategorised"} · ${account?.name ?? ""}`;
+  const dateLabel = new Date(`${tx.occurred_on}T00:00:00`).toLocaleDateString(
+    "en-IN",
+    { day: "numeric", month: "short" },
+  );
+
+  async function handleDelete() {
+    emitTransactionEvent({ type: "delete", transaction: tx });
+    const res = await deleteTransactionAction(tx.id);
+    if (!res.ok) {
+      emitTransactionEvent({ type: "restore", transaction: tx });
+      toast.error(res.error ?? "Could not delete transaction.");
+      return;
+    }
+
+    router.refresh();
+    toast("Transaction deleted", {
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          const restored = await restoreTransactionAction(tx);
+          if (restored.ok && restored.transaction) {
+            emitTransactionEvent({
+              type: "restore",
+              transaction: restored.transaction,
+            });
+            toast.success("Transaction restored");
+            router.refresh();
+          } else {
+            toast.error(restored.error ?? "Could not restore transaction.");
+          }
+        },
+      },
+    });
+  }
+
+  return (
+    <motion.li
+      layout={!prefersReducedMotion}
+      initial={
+        isNew
+          ? prefersReducedMotion
+            ? { opacity: 0 }
+            : { opacity: 0, y: -12 }
+          : false
+      }
+      animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+      exit={
+        prefersReducedMotion
+          ? { opacity: 0 }
+          : { opacity: 0, height: 0, overflow: "hidden" }
+      }
+      transition={VAULT_REDUCED_TRANSITION}
+      className="group flex items-center gap-1"
+    >
+      <button
+        type="button"
+        onClick={() => openEdit(tx)}
+        className="press flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <span
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl"
+          style={{
+            background: `color-mix(in oklch, ${color} 22%, transparent)`,
+            color,
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="size-5" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm font-medium text-foreground">
+            {title}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {showDate ? `${dateLabel} · ` : ""}
+            {subtitle}
+          </span>
+        </span>
+        <motion.span
+          initial={
+            isNew && !prefersReducedMotion
+              ? { color: "var(--gold)" }
+              : false
+          }
+          animate={
+            isNew && !prefersReducedMotion
+              ? {
+                  color:
+                    tx.kind === "income"
+                      ? "var(--income)"
+                      : tx.kind === "transfer"
+                        ? "var(--muted-foreground)"
+                        : "var(--foreground)",
+                }
+              : undefined
+          }
+          transition={{ duration: 0.3 }}
+          className={cn(
+            "shrink-0 text-sm font-semibold tabular-nums",
+            tx.kind === "income" && "text-income",
+            tx.kind === "expense" && "text-foreground",
+            tx.kind === "transfer" && "text-muted-foreground",
+          )}
+        >
+          {tx.kind === "income" ? "+" : tx.kind === "expense" ? "−" : ""}
+          {formatINR(tx.amount)}
+        </motion.span>
+      </button>
+
+      {showDelete ? (
+        <button
+          type="button"
+          onClick={handleDelete}
+          aria-label={`Delete ${title}`}
+          className="press flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:opacity-0 md:group-hover:opacity-100"
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+        </button>
+      ) : null}
+    </motion.li>
+  );
+}

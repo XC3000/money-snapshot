@@ -2,93 +2,115 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { useEffect } from "react";
+import { MotionConfig } from "motion/react";
 import {
   ArrowLeftRight,
-  Home,
-  Landmark,
-  PieChart,
+  CalendarDays,
+  LayoutGrid,
+  PiggyBank,
   Plus,
-  User,
+  UserRound,
+  Wallet,
 } from "lucide-react";
-import { cn } from "cn";
-import { VAULT_PRESS_SPRING, VAULT_REDUCED_TRANSITION } from "@/lib/motion";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
-import { toast } from "sonner";
+import {
+  QuickAddProvider,
+  useQuickAdd,
+} from "@/components/features/transactions/quick-add-provider";
+import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
+import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
+import { cn } from "@/lib/utils";
 
-interface NavDestination {
-  id: string;
-  label: string;
-  href: string;
-  icon: typeof Home;
+const nav = [
+  { href: "/dashboard", label: "Dashboard", short: "Home", icon: LayoutGrid },
+  { href: "/month", label: "Month view", short: "Month", icon: CalendarDays },
+  {
+    href: "/transactions",
+    label: "Transactions",
+    short: "Activity",
+    icon: ArrowLeftRight,
+  },
+  { href: "/budgets", label: "Budgets", short: "Budgets", icon: PiggyBank },
+  { href: "/accounts", label: "Accounts", short: "Accounts", icon: Wallet },
+  { href: "/profile", label: "Profile", short: "Profile", icon: UserRound },
+];
+
+function isActive(pathname: string, href: string) {
+  return href === "/dashboard"
+    ? pathname === "/dashboard" || pathname === "/"
+    : pathname.startsWith(href);
 }
 
-const MOBILE_LEFT_NAV: NavDestination[] = [
-  { id: "home", label: "Home", href: "/dashboard", icon: Home },
-  {
-    id: "transactions",
-    label: "Transactions",
-    href: "/transactions",
-    icon: ArrowLeftRight,
-  },
-];
-
-const MOBILE_RIGHT_NAV: NavDestination[] = [
-  { id: "budgets", label: "Budgets", href: "/budgets", icon: PieChart },
-  { id: "profile", label: "Profile", href: "/profile", icon: User },
-];
-
-const SIDEBAR_NAV: NavDestination[] = [
-  { id: "home", label: "Home", href: "/dashboard", icon: Home },
-  {
-    id: "transactions",
-    label: "Transactions",
-    href: "/transactions",
-    icon: ArrowLeftRight,
-  },
-  { id: "budgets", label: "Budgets", href: "/budgets", icon: PieChart },
-  { id: "accounts", label: "Accounts", href: "/accounts", icon: Landmark },
-  { id: "profile", label: "Profile", href: "/profile", icon: User },
-];
+function Logo() {
+  return (
+    <Link
+      href="/dashboard"
+      className="flex items-center gap-2 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <span
+        className="flex size-8 items-center justify-center rounded-lg bg-primary font-heading text-lg font-bold text-primary-foreground"
+        aria-hidden="true"
+      >
+        ₹
+      </span>
+      <span className="font-heading text-lg font-semibold tracking-tight">
+        Paisa
+      </span>
+    </Link>
+  );
+}
 
 interface AppNavigationShellProps {
   children: React.ReactNode;
   userEmail?: string | null;
   displayName?: string | null;
-  onAddClick?: () => void;
+  initialAccounts?: AccountRecord[];
+  initialCategories?: CategoryRecord[];
 }
 
-function isRouteActive(pathname: string, href: string) {
-  if (href === "/dashboard") {
-    return pathname === "/dashboard" || pathname.startsWith("/month/");
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-/**
- * Responsive Money Snapshot shell:
- * - Mobile (<1024px): compact header + 5-item bottom tab bar with raised gold Add button
- * - Desktop (>=1024px): persistent left sidebar + top header with ThemeToggle
- */
 export function AppNavigationShell({
   children,
   userEmail,
   displayName,
-  onAddClick,
+  initialAccounts = [],
+  initialCategories = [],
 }: AppNavigationShellProps) {
-  const pathname = usePathname();
-  const prefersReducedMotion = useReducedMotion();
-  const [addPressed, setAddPressed] = useState(false);
+  return (
+    <MotionConfig reducedMotion="user">
+      <QuickAddProvider
+        initialAccounts={initialAccounts}
+        initialCategories={initialCategories}
+      >
+        <ShellInner userEmail={userEmail} displayName={displayName}>
+          {children}
+        </ShellInner>
+        <GlobalTransactionSheet />
+      </QuickAddProvider>
+    </MotionConfig>
+  );
+}
 
-  const handleAdd = () => {
-    if (onAddClick) {
-      onAddClick();
-      return;
-    }
-    toast.info("Transaction entry opens in Phase 2.");
-  };
+function ShellInner({
+  children,
+  userEmail,
+  displayName,
+}: {
+  children: React.ReactNode;
+  userEmail?: string | null;
+  displayName?: string | null;
+}) {
+  const pathname = usePathname();
+  const { openNew } = useQuickAdd();
+  const displayLabel = displayName || userEmail?.split("@")[0] || "Account";
+  const initials = displayLabel
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -111,190 +133,152 @@ export function AppNavigationShell({
         return;
       }
       event.preventDefault();
-      if (onAddClick) {
-        onAddClick();
-      } else {
-        toast.info("Transaction entry opens in Phase 2.");
-      }
+      openNew();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onAddClick]);
-
-  const renderMobileItem = (item: NavDestination) => {
-    const Icon = item.icon;
-    const active = isRouteActive(pathname, item.href);
-
-    return (
-      <Link
-        key={item.id}
-        href={item.href}
-        aria-label={item.label}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "flex min-w-14 flex-col items-center justify-center gap-1 rounded-[var(--radius-btn)] px-2 py-1.5 transition-colors",
-          active ? "text-ink" : "text-ink-2 hover:text-ink",
-        )}
-      >
-        <Icon className="size-5" aria-hidden="true" />
-        <span className="text-[11px] leading-4 font-medium tracking-[0.03em]">
-          {item.label}
-        </span>
-      </Link>
-    );
-  };
+  }, [openNew]);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-bg text-ink">
-        <OfflineBanner />
+    <div className="flex min-h-dvh">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-card focus:px-3 focus:py-2"
+      >
+        Skip to content
+      </a>
 
-        <div className="flex min-h-screen">
-          {/* Desktop Sidebar (>=1024px) */}
-          <aside
-            aria-label="Sidebar navigation"
-            className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-line lg:bg-surface-1 lg:p-6"
-          >
-            <div className="flex flex-col gap-6">
-              <div className="flex items-center justify-between">
-                <Link
-                  href="/dashboard"
-                  className="font-display text-2xl tracking-tight text-ink"
-                >
-                  Money Snapshot
-                </Link>
-              </div>
-
-              <motion.button
-                type="button"
-                onClick={handleAdd}
-                whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-                transition={
-                  prefersReducedMotion
-                    ? VAULT_REDUCED_TRANSITION
-                    : VAULT_PRESS_SPRING
-                }
-                aria-label="Add transaction (shortcut N)"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-gold px-4 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span>Add transaction</span>
-              </motion.button>
-
-              <nav aria-label="Main navigation" className="flex flex-col gap-1.5">
-                {SIDEBAR_NAV.map((item) => {
-                  const Icon = item.icon;
-                  const active = isRouteActive(pathname, item.href);
-                  return (
-                    <Link
-                      key={item.id}
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex items-center gap-3 rounded-[var(--radius-btn)] px-3.5 py-2.5 text-sm font-medium transition-colors",
-                        active
-                          ? "raised text-ink"
-                          : "text-ink-2 hover:bg-surface-2 hover:text-ink",
-                      )}
-                    >
-                      <Icon className="size-4" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-            </div>
-
-            <div className="flex flex-col gap-3 border-t border-line pt-4">
-              {displayName || userEmail ? (
-                <div className="min-w-0">
-                  {displayName ? (
-                    <p className="truncate text-sm font-medium text-ink">
-                      {displayName}
-                    </p>
-                  ) : null}
-                  {userEmail ? (
-                    <p className="truncate text-xs text-ink-2">{userEmail}</p>
-                  ) : null}
-                </div>
-              ) : null}
-              <ThemeToggle variant="segmented" />
-            </div>
-          </aside>
-
-          {/* Main Column */}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-md">
-              <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-5 lg:px-8">
-                <Link
-                  href="/dashboard"
-                  className="font-display text-2xl tracking-tight text-ink lg:hidden"
-                >
-                  Money Snapshot
-                </Link>
-                <span className="hidden text-xs font-medium uppercase tracking-[0.08em] text-ink-2 lg:inline">
-                  Vault Workspace
-                </span>
-                <ThemeToggle variant="compact" />
-              </div>
-            </header>
-
-            <motion.main
-              key={pathname}
-              initial={
-                prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }
-              }
-              animate={
-                prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }
-              }
-              transition={
-                prefersReducedMotion
-                  ? VAULT_REDUCED_TRANSITION
-                  : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
-              }
-              className="mx-auto w-full max-w-5xl flex-1 px-5 py-6 pb-28 lg:px-8 lg:pb-10"
-            >
-              {children}
-            </motion.main>
-          </div>
+      {/* Desktop Sidebar (>=1024px) */}
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 border-r border-sidebar-border bg-sidebar px-4 py-5 text-sidebar-foreground lg:flex">
+        <div className="flex items-center justify-between px-2">
+          <Logo />
+          <ThemeToggle />
         </div>
 
-        {/* Mobile Bottom Tab Bar (<1024px) */}
-        <nav
-          aria-label="Mobile bottom navigation"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface-1/95 backdrop-blur-md lg:hidden"
+        <button
+          type="button"
+          onClick={() => openNew()}
+          className="press flex items-center justify-between rounded-xl bg-gold px-4 py-3 text-sm font-semibold text-gold-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
-          <div className="mx-auto flex h-20 w-full max-w-md items-center justify-between px-5 pb-[env(safe-area-inset-bottom)]">
-            {MOBILE_LEFT_NAV.map(renderMobileItem)}
+          <span className="flex items-center gap-2">
+            <Plus className="size-4" aria-hidden="true" />
+            Add transaction
+          </span>
+          <kbd className="rounded-md bg-gold-foreground/10 px-1.5 py-0.5 font-sans text-xs">
+            N
+          </kbd>
+        </button>
 
-            <motion.button
-              type="button"
-              onClick={handleAdd}
-              onPointerDown={() => setAddPressed(true)}
-              onPointerUp={() => setAddPressed(false)}
-              onPointerCancel={() => setAddPressed(false)}
-              onPointerLeave={() => setAddPressed(false)}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-              transition={
-                prefersReducedMotion
-                  ? VAULT_REDUCED_TRANSITION
-                  : VAULT_PRESS_SPRING
-              }
-              aria-label="Add transaction"
-              className={cn(
-                "-mt-5 flex size-14 items-center justify-center rounded-full border border-line bg-gold text-primary-foreground transition-shadow",
-                addPressed
-                  ? "pressed"
-                  : "shadow-[0_8px_20px_rgba(23,22,26,0.28)] dark:shadow-[0_8px_20px_rgba(5,5,6,0.75)]",
-              )}
-            >
-              <Plus className="size-6 stroke-[2.25]" aria-hidden="true" />
-            </motion.button>
-
-            {MOBILE_RIGHT_NAV.map(renderMobileItem)}
-          </div>
+        <nav aria-label="Main" className="flex flex-col gap-1">
+          {nav.map((item) => {
+            const active = isActive(pathname, item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "press flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  active && "bg-sidebar-accent text-sidebar-accent-foreground",
+                )}
+              >
+                <item.icon
+                  className={cn("size-4", active && "text-primary")}
+                  aria-hidden="true"
+                />
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
+
+        <Link
+          href="/profile"
+          className="mt-auto flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
+            {initials}
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-sm font-medium">{displayLabel}</span>
+            {userEmail ? (
+              <span className="truncate text-xs text-muted-foreground">
+                {userEmail}
+              </span>
+            ) : null}
+          </span>
+        </Link>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/85 px-4 py-3 backdrop-blur lg:hidden">
+          <Logo />
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              href="/profile"
+              aria-label="Profile"
+              className="flex size-9 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground"
+            >
+              {initials}
+            </Link>
+          </div>
+        </header>
+
+        <OfflineBanner />
+
+        <main
+          id="main"
+          className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-32 md:px-8 lg:pb-12"
+        >
+          {children}
+        </main>
       </div>
-    </MotionConfig>
+
+      {/* Mobile Floating Gold Add Button */}
+      <button
+        type="button"
+        onClick={() => openNew()}
+        aria-label="Add transaction"
+        className="press fixed right-5 bottom-24 z-40 flex size-14 items-center justify-center rounded-2xl bg-gold text-gold-foreground shadow-lg shadow-gold/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
+      >
+        <Plus className="size-6" aria-hidden="true" />
+      </button>
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      >
+        <ul className="mx-auto flex max-w-lg items-stretch justify-between px-2">
+          {nav.slice(0, 5).map((item) => {
+            const active = isActive(pathname, item.href);
+            return (
+              <li key={item.href} className="flex-1">
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "press flex flex-col items-center gap-1 py-2.5 text-xs font-medium text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                    active && "text-primary",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+                      active && "bg-secondary",
+                    )}
+                  >
+                    <item.icon className="size-5" aria-hidden="true" />
+                  </span>
+                  {item.short}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </div>
   );
 }

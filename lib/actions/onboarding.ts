@@ -47,7 +47,10 @@ export async function completeOnboardingAction(
   if (profileError) {
     return {
       ok: false,
-      error: profileError.message,
+      error:
+        profileError.code === "PGRST205"
+          ? "Database tables are not created yet. Run supabase/migrations/0001_initial_schema.sql in your Supabase SQL Editor first."
+          : profileError.message,
     };
   }
 

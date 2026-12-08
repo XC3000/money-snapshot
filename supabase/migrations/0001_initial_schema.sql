@@ -181,6 +181,52 @@ after insert on auth.users
 for each row
 execute function public.handle_new_user();
 
+-- Backfill profiles and default categories for users created before this migration ran
+insert into public.profiles (user_id, display_name, avatar_url)
+select
+  u.id,
+  coalesce(
+    nullif(trim(u.raw_user_meta_data ->> 'full_name'), ''),
+    nullif(trim(u.raw_user_meta_data ->> 'name'), '')
+  ),
+  nullif(trim(u.raw_user_meta_data ->> 'avatar_url'), '')
+from auth.users u
+on conflict (user_id) do nothing;
+
+insert into public.categories (user_id, name, kind, icon, color, is_default)
+select
+  u.id,
+  seed.name,
+  seed.kind,
+  seed.icon,
+  'ink-2',
+  true
+from auth.users u
+cross join (
+  values
+    ('Food & Dining', 'expense', 'utensils'),
+    ('Groceries', 'expense', 'shopping-basket'),
+    ('Rent', 'expense', 'home'),
+    ('Transport', 'expense', 'car'),
+    ('Shopping', 'expense', 'shopping-bag'),
+    ('Bills & Utilities', 'expense', 'receipt'),
+    ('Health', 'expense', 'heart-pulse'),
+    ('Entertainment', 'expense', 'film'),
+    ('Travel', 'expense', 'plane'),
+    ('Education', 'expense', 'graduation-cap'),
+    ('Other', 'expense', 'tag'),
+    ('Salary', 'income', 'briefcase'),
+    ('Freelance', 'income', 'laptop'),
+    ('Interest', 'income', 'percent'),
+    ('Gifts', 'income', 'gift'),
+    ('Other', 'income', 'plus-circle')
+) as seed(name, kind, icon)
+where not exists (
+  select 1
+  from public.categories c
+  where c.user_id = u.id
+);
+
 -- 7. SQL view for account balances (security invoker respects RLS)
 create or replace view public.account_balances
 with (security_invoker = true) as
@@ -214,3 +260,15 @@ select
       ), 0)
   )::numeric(14, 2) as current_balance
 from public.accounts a;
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.profiles,
+  public.accounts,
+  public.categories,
+  public.transactions,
+  public.budgets
+to authenticated;
+grant select on public.account_balances to authenticated;
+
+notify pgrst, 'reload schema';

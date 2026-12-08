@@ -1,15 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { Dialog } from "@base-ui/react/dialog";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { X } from "lucide-react";
-import { cn } from "cn";
+import { useEffect, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Segmented } from "@/components/ui/fields";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
-  VAULT_PRESS_SPRING,
-  VAULT_REDUCED_TRANSITION,
-  VAULT_SHEET_SPRING,
-} from "@/lib/motion";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import type { TransactionType } from "@/components/ui/transaction-row";
 
 export interface NewTransactionPayload {
@@ -28,35 +33,34 @@ interface AddTransactionSheetProps {
 }
 
 const DEFAULT_CATEGORIES = [
-  "Food",
+  "Food & Dining",
+  "Groceries",
   "Transport",
-  "Bills",
+  "Bills & Utilities",
   "Shopping",
   "Salary",
-  "Investments",
 ];
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/**
- * Vault bottom sheet built on Base UI Dialog with a spring slide-up,
- * centered Instrument Serif amount entry, and a single gold Save action.
- */
 export function AddTransactionSheet({
   open,
   onOpenChange,
   onSave,
   categories = DEFAULT_CATEGORIES,
 }: AddTransactionSheetProps) {
-  const prefersReducedMotion = useReducedMotion();
   const [amountInput, setAmountInput] = useState("");
   const [type, setType] = useState<TransactionType>("expense");
-  const [category, setCategory] = useState(categories[0] ?? "Food");
-  const [date, setDate] = useState(todayISO);
+  const [category, setCategory] = useState(categories[0] ?? "Food & Dining");
+  const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setDate((prev) => prev || todayISO());
+  }, [open]);
 
   const parsedAmount = Number.parseFloat(amountInput);
   const canSave = Number.isFinite(parsedAmount) && parsedAmount > 0 && !isSaving;
@@ -71,7 +75,7 @@ export function AddTransactionSheet({
         amount: parsedAmount,
         type,
         category,
-        date,
+        date: date || todayISO(),
         note: note.trim(),
       });
       setAmountInput("");
@@ -83,170 +87,119 @@ export function AddTransactionSheet({
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <AnimatePresence>
-        {open ? (
-          <Dialog.Portal keepMounted>
-            <Dialog.Backdrop
-              render={
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={VAULT_REDUCED_TRANSITION}
-                  className="fixed inset-0 z-50 bg-[rgb(11_11_13/0.4)] backdrop-blur-sm"
-                />
-              }
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent open={open} side="right" className="gap-0">
+        <form onSubmit={handleSubmit} className="flex h-full flex-col">
+          <SheetHeader className="border-b border-border">
+            <SheetTitle className="font-heading text-lg font-semibold">
+              Add transaction
+            </SheetTitle>
+            <SheetDescription>
+              Press N anywhere to open this quickly.
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5">
+            <Segmented<TransactionType>
+              label="Transaction type"
+              value={type}
+              onChange={setType}
+              options={[
+                {
+                  value: "expense",
+                  label: (
+                    <>
+                      <ArrowUpRight className="size-4" aria-hidden="true" />
+                      Expense
+                    </>
+                  ),
+                  activeClass:
+                    "bg-expense text-primary-foreground dark:text-background shadow-sm",
+                },
+                {
+                  value: "income",
+                  label: (
+                    <>
+                      <ArrowDownLeft className="size-4" aria-hidden="true" />
+                      Income
+                    </>
+                  ),
+                  activeClass:
+                    "bg-income text-primary-foreground dark:text-background shadow-sm",
+                },
+              ]}
             />
 
-            <Dialog.Popup
-              render={
-                <motion.div
-                  initial={
-                    prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: "100%" }
-                  }
-                  animate={
-                    prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }
-                  }
-                  exit={
-                    prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: "100%" }
-                  }
-                  transition={
-                    prefersReducedMotion
-                      ? VAULT_REDUCED_TRANSITION
-                      : VAULT_SHEET_SPRING
-                  }
-                  className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-[var(--radius-card)] border-t border-line bg-surface-1 p-6 pb-8 outline-none"
-                />
-              }
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <Dialog.Title className="vault-label">
-                  New Transaction
-                </Dialog.Title>
-                <Dialog.Close
-                  aria-label="Close add transaction sheet"
-                  className="flex size-9 items-center justify-center rounded-full bg-surface-3 text-ink-2 transition-colors hover:text-ink"
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </Dialog.Close>
+            <div className="flex items-center justify-center gap-1 rounded-2xl border border-border bg-muted/40 py-4">
+              <span className="font-heading text-3xl text-muted-foreground">
+                ₹
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                placeholder="0"
+                aria-label="Transaction amount in INR"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                autoFocus
+                className="w-40 bg-transparent text-center font-heading text-4xl font-semibold text-foreground tabular-nums placeholder:text-muted-foreground/60 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label>Category</Label>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((item) => (
+                  <Chip
+                    key={item}
+                    selected={category === item}
+                    onClick={() => setCategory(item)}
+                  >
+                    {item}
+                  </Chip>
+                ))}
               </div>
+            </div>
 
-              <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-                <div className="flex items-center justify-center gap-1 py-2">
-                  <span className="font-display text-[40px] leading-[48px] text-ink-2">
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    placeholder="0.00"
-                    aria-label="Transaction amount in INR"
-                    value={amountInput}
-                    onChange={(e) => setAmountInput(e.target.value)}
-                    autoFocus
-                    className="w-48 bg-transparent text-center font-display text-[56px] leading-[60px] text-ink tabular-nums placeholder:text-ink-3 focus:outline-none"
-                  />
-                </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="tx-date">Date</Label>
+                <DatePicker
+                  id="tx-date"
+                  value={date}
+                  onChange={setDate}
+                  ariaLabel="Transaction date"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="tx-note">Note</Label>
+                <Input
+                  id="tx-note"
+                  type="text"
+                  placeholder="Coffee, rent..."
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
 
-                <div
-                  role="radiogroup"
-                  aria-label="Transaction type"
-                  className="grid grid-cols-2 gap-2 rounded-[var(--radius-btn)] bg-surface-2 p-1"
-                >
-                  {(["expense", "income"] as const).map((option) => {
-                    const active = type === option;
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setType(option)}
-                        className={cn(
-                          "rounded-[12px] py-2 text-sm font-medium capitalize transition-colors",
-                          active
-                            ? "raised text-ink"
-                            : "text-ink-2 hover:text-ink",
-                        )}
-                      >
-                        {option}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <span className="vault-label">Category</span>
-                  <div className="flex flex-wrap gap-2">
-                    {categories.map((item) => {
-                      const active = category === item;
-                      return (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() => setCategory(item)}
-                          aria-pressed={active}
-                          className={cn(
-                            "rounded-[var(--radius-chip)] border px-3.5 py-1.5 text-xs font-medium transition-colors",
-                            active
-                              ? "border-gold/60 bg-gold-soft text-ink"
-                              : "border-line bg-surface-3 text-ink-2 hover:text-ink",
-                          )}
-                        >
-                          {item}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="vault-label">Date</span>
-                    <input
-                      type="date"
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="h-11 rounded-[var(--radius-btn)] border border-line bg-surface-3 px-3 text-sm text-ink num"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="vault-label">Note</span>
-                    <input
-                      type="text"
-                      placeholder="Coffee, rent..."
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className="h-11 rounded-[var(--radius-btn)] border border-line bg-surface-3 px-3 text-sm text-ink placeholder:text-ink-3"
-                    />
-                  </label>
-                </div>
-
-                <motion.button
-                  type="submit"
-                  disabled={!canSave}
-                  whileTap={
-                    canSave && !prefersReducedMotion
-                      ? { scale: 0.97 }
-                      : undefined
-                  }
-                  transition={
-                    prefersReducedMotion
-                      ? VAULT_REDUCED_TRANSITION
-                      : VAULT_PRESS_SPRING
-                  }
-                  className="mt-2 h-12 w-full rounded-[var(--radius-btn)] bg-gold text-[15px] font-medium text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {isSaving ? "Saving..." : "Save transaction"}
-                </motion.button>
-              </form>
-            </Dialog.Popup>
-          </Dialog.Portal>
-        ) : null}
-      </AnimatePresence>
-    </Dialog.Root>
+          <div className="border-t border-border p-4">
+            <Button
+              type="submit"
+              variant="gold"
+              size="lg"
+              disabled={!canSave}
+              isLoading={isSaving}
+              className="w-full"
+            >
+              Save transaction
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
   );
 }

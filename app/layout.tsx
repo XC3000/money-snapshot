@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "sonner";
 import "./globals.css";
@@ -10,27 +10,34 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "Money Snapshot",
-  description: "Personal finance snapshot built with the Vault design system",
+  title: "Paisa — your money, at a glance",
+  description:
+    "Track spending, budgets and accounts in rupees with a colourful, calm money snapshot.",
+  icons: {
+    icon: [
+      { url: "/icon-light-32x32.png", media: "(prefers-color-scheme: light)" },
+      { url: "/icon-dark-32x32.png", media: "(prefers-color-scheme: dark)" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-icon.png",
+  },
 };
 
-const instrumentSerif = Instrument_Serif({
-  weight: "400",
-  style: ["normal", "italic"],
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-instrument-serif",
-});
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f3f8f4" },
+    { media: "(prefers-color-scheme: dark)", color: "#141c1e" },
+  ],
+};
 
-const geistSans = Geist({
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
+const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
-  display: "swap",
-  variable: "--font-geist-sans",
+  variable: "--font-bricolage",
 });
-
 const geistMono = Geist_Mono({
   subsets: ["latin"],
-  display: "swap",
   variable: "--font-geist-mono",
 });
 
@@ -41,28 +48,23 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
-      className={`${instrumentSerif.variable} ${geistSans.variable} ${geistMono.variable}`}
+      lang="en-IN"
+      className={`${geist.variable} ${bricolage.variable} ${geistMono.variable} bg-background`}
       suppressHydrationWarning
     >
-      <body className="min-h-screen bg-bg font-sans text-ink antialiased selection:bg-gold-soft selection:text-gold">
+      <body className="antialiased">
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
           enableSystem
-          disableTransitionOnChange={false}
+          disableTransitionOnChange
         >
           {children}
           <Toaster
-            position="top-center"
-            toastOptions={{
-              style: {
-                background: "var(--color-surface-2)",
-                color: "var(--color-ink)",
-                border: "1px solid var(--color-line)",
-                borderRadius: "var(--radius-btn)",
-              },
-            }}
+            position="bottom-center"
+            offset={96}
+            mobileOffset={96}
+            toastOptions={{ className: "font-sans" }}
           />
         </ThemeProvider>
       </body>

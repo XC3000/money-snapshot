@@ -1,10 +1,15 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { RecentTransactionsPanel } from "@/components/features/dashboard/recent-transactions-panel";
+import { Panel } from "@/components/ui/fields";
 import { NetWorthCard } from "@/components/ui/net-worth-card";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ACCOUNT_TYPE_META } from "@/lib/format/icons";
+import type { AccountType, TransactionRecord } from "@/lib/types/finance";
 
 async function DashboardOverview() {
   const supabase = await createClient();
@@ -16,110 +21,105 @@ async function DashboardOverview() {
     redirect("/login");
   }
 
-  let displayName: string | null = null;
-  let totalOpeningBalance = 0;
-  let accountCount = 0;
-  let schemaPending = false;
+  const [profileRes, accountsRes, recentTxRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("account_balances")
+      .select("id, type, current_balance, archived")
+      .eq("user_id", user.id)
+      .eq("archived", false),
+    supabase
+      .from("transactions")
+      .select(
+        "id, account_id, category_id, kind, amount, occurred_on, note, transfer_account_id, created_at",
+      )
+      .eq("user_id", user.id)
+      .order("occurred_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(5),
+  ]);
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("display_name")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const displayName = !profileRes.error
+    ? (profileRes.data?.display_name ?? null)
+    : null;
 
-  if (profileError) {
-    schemaPending = true;
-  } else if (profile) {
-    displayName = profile.display_name;
+  const accounts = !accountsRes.error && accountsRes.data ? accountsRes.data : [];
+  let totalBalance = 0;
+  const byType = new Map<string, number>();
+
+  for (const acc of accounts) {
+    const bal = Number(acc.current_balance ?? 0);
+    totalBalance += bal;
+    byType.set(acc.type, (byType.get(acc.type) ?? 0) + bal);
   }
 
-  const { data: accounts, error: accountsError } = await supabase
-    .from("accounts")
-    .select("id, opening_balance, archived")
-    .eq("user_id", user.id)
-    .eq("archived", false);
+  const recentTransactions: TransactionRecord[] = (
+    !recentTxRes.error && recentTxRes.data ? recentTxRes.data : []
+  ).map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
 
-  if (accountsError) {
-    schemaPending = true;
-  } else if (accounts) {
-    accountCount = accounts.length;
-    totalOpeningBalance = accounts.reduce(
-      (sum, acc) => sum + Number(acc.opening_balance ?? 0),
-      0,
-    );
-  }
+  const firstName =
+    displayName?.split(" ")[0] || user.email?.split("@")[0] || "friend";
+
+  const breakdown = Array.from(byType.entries()).map(([type, amount]) => ({
+    label: ACCOUNT_TYPE_META[type as AccountType]?.label ?? type,
+    amount,
+  }));
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="vault-label">Snapshot</p>
-          <h1 className="mt-1 font-display text-[36px] leading-[42px] tracking-tight text-ink">
-            {displayName ? `Welcome, ${displayName}` : "Your Money Snapshot"}
-          </h1>
-        </div>
-        {accountCount === 0 && !schemaPending ? (
+      <PageHeader
+        eyebrow={`Namaste, ${firstName}`}
+        title="Your money, at a glance"
+        action={
           <Link
-            href="/onboarding"
-            className="inline-flex h-10 items-center justify-center rounded-[var(--radius-btn)] bg-gold px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            href="/month"
+            className="press inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-muted"
           >
-            Set up accounts
+            Open month view
+            <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
-        ) : null}
-      </div>
-
-      {schemaPending ? (
-        <Card>
-          <CardHeader>
-            <p className="vault-label">Database Setup</p>
-            <CardTitle>Apply Phase 1 SQL Migration</CardTitle>
-            <CardDescription>
-              Run <code className="font-mono text-xs">supabase/migrations/0001_initial_schema.sql</code> in
-              your Supabase SQL Editor to enable profiles, accounts, categories,
-              transactions, and budgets.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : null}
-
-      <NetWorthCard
-        amount={totalOpeningBalance}
-        monthlyDelta={0}
-        deltaLabel="across active accounts"
+        }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <p className="vault-label">Accounts</p>
-            <CardTitle className="num text-2xl">{accountCount}</CardTitle>
-            <CardDescription>
-              {accountCount === 0
-                ? "Add your bank, UPI, or cash accounts in onboarding."
-                : "Active accounts synced with Supabase RLS."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Link
-              href="/onboarding"
-              className="text-sm font-medium text-ink underline underline-offset-4"
-            >
-              {accountCount === 0 ? "Start onboarding" : "Add more accounts"}
-            </Link>
-          </CardContent>
-        </Card>
+      <div className="stagger grid gap-4 lg:grid-cols-3">
+        <NetWorthCard
+          className="lg:col-span-2"
+          amount={totalBalance}
+          monthlyDelta={0}
+          deltaLabel="across active accounts"
+          breakdown={breakdown}
+        />
 
-        <Card>
-          <CardHeader>
-            <p className="vault-label">Next Phase</p>
-            <CardTitle>Phase 2: Transactions</CardTitle>
-            <CardDescription>
-              Account management, category chips, optimistic Add Transaction
-              sheet, and URL-filtered ledger arrive in Phase 2.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <Panel title="Accounts" className="rounded-3xl">
+          <div className="flex flex-1 flex-col justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <p className="font-heading text-3xl font-semibold tabular-nums">
+                {accounts.length}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {accounts.length === 0
+                  ? "Add a bank, UPI wallet, or cash account to record transactions."
+                  : "Active accounts synced with SQL balances."}
+              </p>
+            </div>
+            <Link
+              href="/accounts"
+              className="press inline-flex h-10 items-center justify-center rounded-xl bg-secondary px-4 text-sm font-medium text-secondary-foreground hover:bg-secondary/80"
+            >
+              Manage accounts
+            </Link>
+          </div>
+        </Panel>
       </div>
+
+      <RecentTransactionsPanel transactions={recentTransactions} />
     </div>
   );
 }
@@ -130,11 +130,8 @@ export default function DashboardPage() {
       fallback={
         <div className="flex flex-col gap-6">
           <Skeleton className="h-12 w-64" />
-          <Skeleton className="h-44 w-full rounded-[var(--radius-card)]" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Skeleton className="h-36 w-full rounded-[var(--radius-card)]" />
-            <Skeleton className="h-36 w-full rounded-[var(--radius-card)]" />
-          </div>
+          <Skeleton className="h-52 w-full rounded-3xl" />
+          <Skeleton className="h-64 w-full rounded-3xl" />
         </div>
       }
     >

@@ -1,81 +1,52 @@
 "use client";
 
-import { useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { cn } from "cn";
-import {
-  VAULT_CARD_DURATION,
-  VAULT_EASE_OUT_SOFT,
-  VAULT_PRESS_SPRING,
-  VAULT_REDUCED_TRANSITION,
-} from "@/lib/motion";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
 interface EmptyStateProps {
+  icon?: ReactNode;
+  title?: string;
   message: string;
   ctaLabel: string;
   onAction: () => void;
-  title?: string;
   className?: string;
 }
 
-/**
- * Concise Vault empty state with a single gold call-to-action.
- */
 export function EmptyState({
+  icon,
+  title = "Nothing here yet",
   message,
   ctaLabel,
   onAction,
-  title,
   className,
 }: EmptyStateProps) {
-  const prefersReducedMotion = useReducedMotion();
-  const [isPressed, setIsPressed] = useState(false);
-
   return (
-    <motion.div
-      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-      animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-      transition={
-        prefersReducedMotion
-          ? VAULT_REDUCED_TRANSITION
-          : { duration: VAULT_CARD_DURATION, ease: VAULT_EASE_OUT_SOFT }
-      }
+    <div
       className={cn(
-        "raised flex flex-col items-center justify-center rounded-[var(--radius-card)] p-6 text-center",
+        "flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center",
         className,
       )}
     >
-      {title ? (
-        <h2 className="text-[20px] leading-[28px] font-medium text-ink">
-          {title}
-        </h2>
+      {icon ? (
+        <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          {icon}
+        </div>
       ) : null}
-      <p
-        className={cn(
-          "max-w-xs text-[15px] leading-[22px] text-ink-2",
-          title && "mt-2",
-        )}
-      >
-        {message}
-      </p>
-      <motion.button
+      <div className="flex flex-col gap-1">
+        <p className="font-heading text-base font-semibold text-foreground">
+          {title}
+        </p>
+        <p className="max-w-xs text-sm leading-relaxed text-muted-foreground text-pretty">
+          {message}
+        </p>
+      </div>
+      <button
         type="button"
         onClick={onAction}
-        onPointerDown={() => setIsPressed(true)}
-        onPointerUp={() => setIsPressed(false)}
-        onPointerCancel={() => setIsPressed(false)}
-        onPointerLeave={() => setIsPressed(false)}
-        whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-        transition={
-          prefersReducedMotion ? VAULT_REDUCED_TRANSITION : VAULT_PRESS_SPRING
-        }
-        className={cn(
-          "mt-5 h-11 rounded-[var(--radius-btn)] bg-gold px-5 text-[15px] font-medium text-primary-foreground transition-shadow",
-          isPressed && "pressed",
-        )}
+        className="press mt-1 inline-flex h-10 items-center justify-center rounded-xl bg-gold px-4 text-sm font-semibold text-gold-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         {ctaLabel}
-      </motion.button>
-    </motion.div>
+      </button>
+    </div>
   );
 }

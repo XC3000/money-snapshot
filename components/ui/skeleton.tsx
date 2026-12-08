@@ -1,15 +1,15 @@
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 type SkeletonProps = React.HTMLAttributes<HTMLDivElement>;
 
 /**
- * Vault loading skeleton rendered with `--color-surface-2` and a subtle shimmer.
+ * Paisa loading skeleton using `muted` -> `card` shimmer.
  */
 export function Skeleton({ className, ...props }: SkeletonProps) {
   return (
     <div
       aria-hidden="true"
-      className={cn("vault-skeleton rounded-[var(--radius-btn)]", className)}
+      className={cn("skeleton-shimmer rounded-xl", className)}
       {...props}
     />
   );

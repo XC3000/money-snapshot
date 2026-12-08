@@ -1,0 +1,149 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type {
+  AccountRecord,
+  CategoryRecord,
+  TransactionKind,
+  TransactionRecord,
+} from "@/lib/types/finance";
+
+export interface OptimisticTransactionEvent {
+  type: "upsert_optimistic" | "commit" | "rollback" | "delete" | "restore";
+  tempId?: string;
+  transaction: TransactionRecord;
+}
+
+type Listener = (event: OptimisticTransactionEvent) => void;
+
+interface QuickAddContextValue {
+  accounts: AccountRecord[];
+  categories: CategoryRecord[];
+  openNew: (defaultKind?: TransactionKind) => void;
+  openEdit: (tx: TransactionRecord) => void;
+  close: () => void;
+  isOpen: boolean;
+  editing: TransactionRecord | null;
+  defaultKind: TransactionKind;
+  addCategoryLocal: (category: CategoryRecord) => void;
+  emitTransactionEvent: (event: OptimisticTransactionEvent) => void;
+  subscribeTransactionEvents: (listener: Listener) => () => void;
+}
+
+const QuickAddContext = createContext<QuickAddContextValue | null>(null);
+
+export function QuickAddProvider({
+  initialAccounts,
+  initialCategories,
+  children,
+}: {
+  initialAccounts: AccountRecord[];
+  initialCategories: CategoryRecord[];
+  children: ReactNode;
+}) {
+  const [accounts, setAccounts] = useState<AccountRecord[]>(initialAccounts);
+  const [categories, setCategories] =
+    useState<CategoryRecord[]>(initialCategories);
+  const [isOpen, setIsOpen] = useState(false);
+  const [editing, setEditing] = useState<TransactionRecord | null>(null);
+  const [defaultKind, setDefaultKind] = useState<TransactionKind>("expense");
+
+  const listenersRef = useRef(new Set<Listener>());
+
+  useEffect(() => {
+    setAccounts(initialAccounts);
+  }, [initialAccounts]);
+
+  useEffect(() => {
+    setCategories(initialCategories);
+  }, [initialCategories]);
+
+  const openNew = useCallback((kind: TransactionKind = "expense") => {
+    setEditing(null);
+    setDefaultKind(kind);
+    setIsOpen(true);
+  }, []);
+
+  const openEdit = useCallback((tx: TransactionRecord) => {
+    setEditing(tx);
+    setDefaultKind(tx.kind);
+    setIsOpen(true);
+  }, []);
+
+  const close = useCallback(() => {
+    setIsOpen(false);
+  }, []);
+
+  const addCategoryLocal = useCallback((category: CategoryRecord) => {
+    setCategories((prev) => {
+      if (prev.some((c) => c.id === category.id)) return prev;
+      return [...prev, category];
+    });
+  }, []);
+
+  const emitTransactionEvent = useCallback(
+    (event: OptimisticTransactionEvent) => {
+      listenersRef.current.forEach((listener) => listener(event));
+    },
+    [],
+  );
+
+  const subscribeTransactionEvents = useCallback((listener: Listener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const value = useMemo<QuickAddContextValue>(
+    () => ({
+      accounts,
+      categories,
+      openNew,
+      openEdit,
+      close,
+      isOpen,
+      editing,
+      defaultKind,
+      addCategoryLocal,
+      emitTransactionEvent,
+      subscribeTransactionEvents,
+    }),
+    [
+      accounts,
+      categories,
+      openNew,
+      openEdit,
+      close,
+      isOpen,
+      editing,
+      defaultKind,
+      addCategoryLocal,
+      emitTransactionEvent,
+      subscribeTransactionEvents,
+    ],
+  );
+
+  return (
+    <QuickAddContext.Provider value={value}>
+      {children}
+    </QuickAddContext.Provider>
+  );
+}
+
+export function useQuickAdd() {
+  const ctx = useContext(QuickAddContext);
+  if (!ctx) {
+    throw new Error("useQuickAdd must be used inside QuickAddProvider");
+  }
+  return ctx;
+}
