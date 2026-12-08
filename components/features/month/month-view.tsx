@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { CalendarCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { CalendarCheck, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import {
   computeMonthViewMetrics,
   type MonthContext,
@@ -30,6 +29,27 @@ export function MonthView({
   monthContext: MonthContext;
   todayIso: string;
 }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [pendingDirection, setPendingDirection] = useState<
+    "prev" | "next" | "current" | null
+  >(null);
+
+  const activeDirection = isPending ? pendingDirection : null;
+
+  function navigateToMonth(
+    targetKey: string,
+    direction: "prev" | "next" | "current",
+  ) {
+    if (isPending || targetKey === monthContext.monthKey) return;
+    setPendingDirection(direction);
+    startTransition(() => {
+      const targetUrl =
+        direction === "current" ? "/month" : `/month?month=${targetKey}`;
+      router.push(targetUrl, { scroll: false });
+    });
+  }
+
   return (
     <MonthViewContent
       key={monthContext.monthKey}
@@ -37,6 +57,9 @@ export function MonthView({
       categories={categories}
       monthContext={monthContext}
       todayIso={todayIso}
+      isNavigating={isPending}
+      activeDirection={activeDirection}
+      onNavigate={navigateToMonth}
     />
   );
 }
@@ -46,13 +69,21 @@ function MonthViewContent({
   categories,
   monthContext,
   todayIso,
+  isNavigating,
+  activeDirection,
+  onNavigate,
 }: {
   initialTransactions: TransactionRecord[];
   categories: CategoryRecord[];
   monthContext: MonthContext;
   todayIso: string;
+  isNavigating: boolean;
+  activeDirection: "prev" | "next" | "current" | null;
+  onNavigate: (
+    targetKey: string,
+    direction: "prev" | "next" | "current",
+  ) => void;
 }) {
-  const router = useRouter();
   const {
     categories: liveCategories,
     subscribeTransactionEvents,
@@ -116,24 +147,26 @@ function MonthViewContent({
   const selectedDayTransactions =
     metrics.transactionsByDay[safeSelectedDay] ?? [];
 
-  function goToMonth(targetKey: string) {
-    router.push(`/month?month=${targetKey}`, { scroll: false });
-  }
-
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" aria-busy={isNavigating}>
       <PageHeader
         eyebrow="Month view"
         title={monthContext.monthTitle}
         action={
           !monthContext.isCurrentMonth ? (
-            <Link
-              href="/month"
-              className="press inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium hover:bg-muted"
+            <button
+              type="button"
+              disabled={isNavigating}
+              onClick={() => onNavigate("", "current")}
+              className="press inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
             >
-              <CalendarCheck className="size-3.5 text-primary" aria-hidden="true" />
+              {activeDirection === "current" ? (
+                <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />
+              ) : (
+                <CalendarCheck className="size-3.5 text-primary" aria-hidden="true" />
+              )}
               This month
-            </Link>
+            </button>
           ) : null
         }
       />
@@ -142,14 +175,24 @@ function MonthViewContent({
       <div className="flex items-center justify-between gap-2 rounded-full border border-border bg-card px-2 py-2 shadow-2xs sm:px-3">
         <button
           type="button"
-          onClick={() => goToMonth(monthContext.prevMonthKey)}
+          disabled={isNavigating}
+          onClick={() => onNavigate(monthContext.prevMonthKey, "prev")}
           aria-label="Previous month"
-          className="press flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="press flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-45"
         >
-          <ChevronLeft className="size-4" aria-hidden="true" />
+          {activeDirection === "prev" ? (
+            <Loader2 className="size-4 animate-spin text-foreground" aria-hidden="true" />
+          ) : (
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          )}
         </button>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs sm:gap-x-6 sm:text-sm">
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs transition-opacity duration-150 sm:gap-x-6 sm:text-sm",
+            isNavigating && "opacity-60",
+          )}
+        >
           <span className="inline-flex items-center gap-1.5">
             <span className="text-muted-foreground">In</span>
             <span className="font-semibold text-income tabular-nums">
@@ -179,55 +222,69 @@ function MonthViewContent({
 
         <button
           type="button"
-          onClick={() => goToMonth(monthContext.nextMonthKey)}
+          disabled={isNavigating}
+          onClick={() => onNavigate(monthContext.nextMonthKey, "next")}
           aria-label="Next month"
-          className="press flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="press flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-45"
         >
-          <ChevronRight className="size-4" aria-hidden="true" />
+          {activeDirection === "next" ? (
+            <Loader2 className="size-4 animate-spin text-foreground" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-4" aria-hidden="true" />
+          )}
         </button>
       </div>
 
-      <div className="grid items-stretch gap-4 lg:grid-cols-[1.55fr_1fr]">
-        <DailySpendingCalendar
-          cells={metrics.dailyCells}
-          firstWeekdayOffset={monthContext.firstWeekdayOffset}
-          selectedDay={safeSelectedDay}
-          todayIso={todayIso}
-          onSelectDay={setSelectedDay}
-          onPrevMonth={() => goToMonth(monthContext.prevMonthKey)}
-          onNextMonth={() => goToMonth(monthContext.nextMonthKey)}
+      <div
+        className={cn(
+          "flex flex-col gap-5 transition-opacity duration-150",
+          isNavigating && "pointer-events-none opacity-55 select-none",
+        )}
+      >
+        <div className="grid items-stretch gap-4 lg:grid-cols-[1.55fr_1fr]">
+          <DailySpendingCalendar
+            cells={metrics.dailyCells}
+            firstWeekdayOffset={monthContext.firstWeekdayOffset}
+            selectedDay={safeSelectedDay}
+            todayIso={todayIso}
+            disabled={isNavigating}
+            onSelectDay={setSelectedDay}
+            onPrevMonth={() => onNavigate(monthContext.prevMonthKey, "prev")}
+            onNextMonth={() => onNavigate(monthContext.nextMonthKey, "next")}
+          />
+
+          <SelectedDayPanel
+            dateIso={selectedCell.dateIso}
+            transactions={selectedDayTransactions}
+            daySpent={selectedCell.spent}
+            dayIncome={selectedCell.income}
+            disabled={isNavigating}
+          />
+        </div>
+
+        <WhereItWentCard
+          totalSpent={metrics.summary.spent}
+          items={metrics.whereItWent}
+          monthStartISO={monthContext.monthStartISO}
+          monthEndISO={monthContext.monthEndISO}
+          prevMonthShort={monthContext.prevMonthShort}
         />
 
-        <SelectedDayPanel
-          dateIso={selectedCell.dateIso}
-          transactions={selectedDayTransactions}
-          daySpent={selectedCell.spent}
-          dayIncome={selectedCell.income}
-        />
-      </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <DailySpendChartCard
+            monthShort={monthContext.monthShort}
+            cells={metrics.dailyCells}
+            dailyAverage={metrics.dailyAverage}
+            selectedDay={safeSelectedDay}
+            onSelectDay={setSelectedDay}
+          />
 
-      <WhereItWentCard
-        totalSpent={metrics.summary.spent}
-        items={metrics.whereItWent}
-        monthStartISO={monthContext.monthStartISO}
-        monthEndISO={monthContext.monthEndISO}
-        prevMonthShort={monthContext.prevMonthShort}
-      />
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <DailySpendChartCard
-          monthShort={monthContext.monthShort}
-          cells={metrics.dailyCells}
-          dailyAverage={metrics.dailyAverage}
-          selectedDay={safeSelectedDay}
-          onSelectDay={setSelectedDay}
-        />
-
-        <TopDriversCard
-          topExpenses={metrics.topExpenses}
-          frequentNotes={metrics.frequentNotes}
-          categories={effectiveCategories}
-        />
+          <TopDriversCard
+            topExpenses={metrics.topExpenses}
+            frequentNotes={metrics.frequentNotes}
+            categories={effectiveCategories}
+          />
+        </div>
       </div>
     </div>
   );

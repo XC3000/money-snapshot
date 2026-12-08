@@ -29,6 +29,7 @@ export function DailySpendingCalendar({
   firstWeekdayOffset,
   selectedDay,
   todayIso,
+  disabled = false,
   onSelectDay,
   onPrevMonth,
   onNextMonth,
@@ -37,6 +38,7 @@ export function DailySpendingCalendar({
   firstWeekdayOffset: number;
   selectedDay: number;
   todayIso: string;
+  disabled?: boolean;
   onSelectDay: (day: number) => void;
   onPrevMonth: () => void;
   onNextMonth: () => void;
@@ -44,6 +46,7 @@ export function DailySpendingCalendar({
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   function handleTouchStart(e: TouchEvent<HTMLDivElement>) {
+    if (disabled) return;
     const touch = e.touches[0];
     if (!touch) return;
     touchStartRef.current = { x: touch.clientX, y: touch.clientY };
@@ -52,6 +55,7 @@ export function DailySpendingCalendar({
   function handleTouchEnd(e: TouchEvent<HTMLDivElement>) {
     const start = touchStartRef.current;
     touchStartRef.current = null;
+    if (disabled) return;
     const touch = e.changedTouches[0];
     if (!start || !touch) return;
 
@@ -124,12 +128,13 @@ export function DailySpendingCalendar({
               <button
                 key={cell.day}
                 type="button"
+                disabled={disabled}
                 onClick={() => onSelectDay(cell.day)}
                 aria-pressed={isSelected}
                 aria-label={`${cell.dateIso}${hasSpend ? `, ${formatINRCompact(cell.spent)} spent` : ", no spending"}`}
                 style={tierStyle(cell.intensityTier)}
                 className={cn(
-                  "press flex min-h-14 flex-col justify-between rounded-xl border p-1.5 text-left transition-shadow focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-16 sm:rounded-2xl sm:p-2",
+                  "press flex min-h-14 flex-col justify-between rounded-xl border p-1.5 text-left transition-shadow focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed sm:min-h-16 sm:rounded-2xl sm:p-2",
                   hasSpend
                     ? "border-transparent"
                     : "border-dashed border-border/75 hover:border-border",
