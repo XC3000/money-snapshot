@@ -219,7 +219,8 @@ function QuickExpenseForm({ onDone }: { onDone: () => void }) {
       accountId: defaultAccount.id,
       transferAccountId: null,
       categoryId: parsed.category?.id ?? null,
-      note: combinedNote,
+      title: combinedNote,
+      description: "",
     };
 
     const validated = saveTransactionSchema.safeParse(payload);
@@ -238,7 +239,10 @@ function QuickExpenseForm({ onDone }: { onDone: () => void }) {
       kind: "expense",
       amount: Math.round(validated.data.amount * 100) / 100,
       occurred_on: validated.data.occurredOn,
-      note: validated.data.note?.trim() ? validated.data.note.trim() : null,
+      title: validated.data.title?.trim() ? validated.data.title.trim() : null,
+      description: validated.data.description?.trim()
+        ? validated.data.description.trim()
+        : null,
       transfer_account_id: null,
       created_at: new Date().toISOString(),
     };

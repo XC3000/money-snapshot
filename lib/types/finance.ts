@@ -35,7 +35,8 @@ export interface TransactionRecord {
   kind: TransactionKind;
   amount: number;
   occurred_on: string;
-  note: string | null;
+  title: string | null;
+  description: string | null;
   transfer_account_id: string | null;
   created_at: string;
 }

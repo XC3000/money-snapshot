@@ -97,7 +97,8 @@ function TransactionForm({
     editing?.category_id ?? "",
   );
   const [customCategory, setCustomCategory] = useState("");
-  const [note, setNote] = useState(editing?.note ?? "");
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [description, setDescription] = useState(editing?.description ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
 
@@ -169,7 +170,8 @@ function TransactionForm({
       categoryId:
         kind === "transfer" ? null : effectiveCategoryId || null,
       customCategoryName: willCreateNewCategory ? trimmedCustom : undefined,
-      note: note.trim(),
+      title: title.trim(),
+      description: description.trim(),
     };
 
     const parsed = saveTransactionSchema.safeParse(payload);
@@ -189,9 +191,10 @@ function TransactionForm({
       kind: parsed.data.kind,
       amount: Math.round(parsed.data.amount * 100) / 100,
       occurred_on: parsed.data.occurredOn,
-      note:
-        parsed.data.note ||
+      title:
+        parsed.data.title ||
         (willCreateNewCategory ? trimmedCustom : null),
+      description: parsed.data.description || null,
       transfer_account_id:
         parsed.data.kind === "transfer"
           ? (parsed.data.transferAccountId ?? null)
@@ -506,14 +509,29 @@ function TransactionForm({
         )}
 
         <div className="flex flex-col gap-2">
-          <Label htmlFor="tx-note">Note</Label>
-          <Textarea
-            id="tx-note"
-            value={note}
+          <Label htmlFor="tx-title">Title</Label>
+          <Input
+            id="tx-title"
+            value={title}
             maxLength={120}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => setTitle(e.target.value)}
             placeholder="Swiggy dinner, metro recharge…"
-            rows={2}
+            className="h-10"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="tx-description">
+            Description{" "}
+            <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Textarea
+            id="tx-description"
+            value={description}
+            maxLength={500}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Extra context, items, split info, UPI ref…"
+            rows={3}
           />
         </div>
 

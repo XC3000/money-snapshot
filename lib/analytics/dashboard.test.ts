@@ -42,7 +42,8 @@ function makeTx(
   return {
     account_id: "acc-1",
     category_id: null,
-    note: null,
+    title: null,
+    description: null,
     transfer_account_id: null,
     created_at: "2026-12-01T00:00:00Z",
     ...partial,

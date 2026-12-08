@@ -35,7 +35,7 @@ async function TransactionsData({
   let query = supabase
     .from("transactions")
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, note, transfer_account_id, created_at",
+      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
       { count: "exact" },
     )
     .eq("user_id", user.id)
@@ -64,7 +64,10 @@ async function TransactionsData({
     query = query.lte("occurred_on", params.to);
   }
   if (params.q?.trim()) {
-    query = query.ilike("note", `%${params.q.trim()}%`);
+    const safeQ = params.q.trim().replace(/[,()]/g, " ").trim();
+    if (safeQ) {
+      query = query.or(`title.ilike.%${safeQ}%,description.ilike.%${safeQ}%`);
+    }
   }
 
   const fromIdx = (currentPage - 1) * PAGE_SIZE;

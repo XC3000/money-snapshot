@@ -173,7 +173,11 @@ export function TransactionsView({
       if (to && t.occurred_on > to) return false;
       if (q) {
         const cat = categories.find((c) => c.id === t.category_id)?.name ?? "";
-        if (!`${t.note ?? ""} ${cat} ${t.amount}`.toLowerCase().includes(q)) {
+        if (
+          !`${t.title ?? ""} ${t.description ?? ""} ${cat} ${t.amount}`
+            .toLowerCase()
+            .includes(q)
+        ) {
           return false;
         }
       }
@@ -247,7 +251,7 @@ export function TransactionsView({
             <Input
               type="search"
               aria-label="Search transactions"
-              placeholder="Search notes, categories, amounts"
+              placeholder="Search titles, descriptions, categories, amounts"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="h-10 pl-9"

@@ -106,7 +106,8 @@ export async function saveTransactionAction(
     kind: data.kind,
     amount: Math.round(data.amount * 100) / 100,
     occurred_on: data.occurredOn,
-    note: data.note?.trim() ? data.note.trim() : null,
+    title: data.title?.trim() ? data.title.trim() : null,
+    description: data.description?.trim() ? data.description.trim() : null,
     transfer_account_id:
       data.kind === "transfer" ? (data.transferAccountId ?? null) : null,
   };
@@ -118,7 +119,7 @@ export async function saveTransactionAction(
       .eq("id", data.id)
       .eq("user_id", user.id)
       .select(
-        "id, account_id, category_id, kind, amount, occurred_on, note, transfer_account_id, created_at",
+        "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
       )
       .single();
 
@@ -144,7 +145,7 @@ export async function saveTransactionAction(
       ...rowPayload,
     })
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, note, transfer_account_id, created_at",
+      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
     )
     .single();
 
@@ -213,11 +214,12 @@ export async function restoreTransactionAction(
       kind: tx.kind,
       amount: tx.amount,
       occurred_on: tx.occurred_on,
-      note: tx.note,
+      title: tx.title,
+      description: tx.description,
       transfer_account_id: tx.transfer_account_id,
     })
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, note, transfer_account_id, created_at",
+      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
     )
     .single();
 

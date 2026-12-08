@@ -183,7 +183,7 @@ export async function exportTransactionsCsvAction(): Promise<{
     supabase
       .from("transactions")
       .select(
-        "occurred_on, kind, amount, category_id, account_id, transfer_account_id, note, created_at",
+        "occurred_on, kind, amount, category_id, account_id, transfer_account_id, title, description, created_at",
       )
       .eq("user_id", user.id)
       .order("occurred_on", { ascending: false })
@@ -206,7 +206,8 @@ export async function exportTransactionsCsvAction(): Promise<{
     "Category",
     "Account",
     "To Account",
-    "Note",
+    "Title",
+    "Description",
   ].join(",");
 
   const rows = (txRes.data ?? []).map((tx) => {
@@ -228,7 +229,8 @@ export async function exportTransactionsCsvAction(): Promise<{
       escapeCsvCell(categoryName),
       escapeCsvCell(accountName),
       escapeCsvCell(toAccountName),
-      escapeCsvCell(tx.note ?? ""),
+      escapeCsvCell(tx.title ?? ""),
+      escapeCsvCell(tx.description ?? ""),
     ].join(",");
   });
 

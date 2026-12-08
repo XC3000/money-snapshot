@@ -45,7 +45,7 @@ export function TransactionListRow({
       ? "var(--chart-4)"
       : resolveCategoryColor(category?.color, category?.icon, Math.max(0, categoryIndex));
 
-  const title = tx.note || category?.name || "Transfer";
+  const title = tx.title || category?.name || "Transfer";
   const subtitle =
     tx.kind === "transfer"
       ? `${account?.name ?? "Account"} → ${toAccount?.name ?? "Account"}`

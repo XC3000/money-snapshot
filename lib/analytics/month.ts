@@ -188,16 +188,16 @@ export function computeMonthViewMetrics(
           roundCurrency((currentCatTotals.get(catKey) ?? 0) + amount),
         );
 
-        const cleanNote = tx.note?.trim().replace(/\s+/g, " ");
-        if (cleanNote) {
-          const groupKey = cleanNote.toLowerCase();
+        const cleanTitle = tx.title?.trim().replace(/\s+/g, " ");
+        if (cleanTitle) {
+          const groupKey = cleanTitle.toLowerCase();
           const existing = noteGroups.get(groupKey);
           if (existing) {
             existing.count += 1;
             existing.totalAmount = roundCurrency(existing.totalAmount + amount);
           } else {
             noteGroups.set(groupKey, {
-              label: cleanNote,
+              label: cleanTitle,
               count: 1,
               totalAmount: roundCurrency(amount),
               categoryId: tx.category_id,

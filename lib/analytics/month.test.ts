@@ -43,7 +43,8 @@ function makeTx(
   return {
     account_id: "acc-1",
     category_id: null,
-    note: null,
+    title: null,
+    description: null,
     transfer_account_id: null,
     created_at: "2026-12-01T10:00:00Z",
     ...partial,
@@ -84,7 +85,7 @@ describe("computeMonthViewMetrics", () => {
     const txs: TransactionRecord[] = [
       makeTx({ id: "1", kind: "income", amount: 92000, occurred_on: "2026-12-01", category_id: "cat-salary" }),
       makeTx({ id: "2", kind: "expense", amount: 28000, occurred_on: "2026-12-05", category_id: "cat-rent" }),
-      makeTx({ id: "3", kind: "expense", amount: 4000, occurred_on: "2026-12-08", category_id: "cat-groceries", note: "Zepto" }),
+      makeTx({ id: "3", kind: "expense", amount: 4000, occurred_on: "2026-12-08", category_id: "cat-groceries", title: "Zepto" }),
       makeTx({ id: "4", kind: "transfer", amount: 10000, occurred_on: "2026-12-01", transfer_account_id: "acc-2" }),
     ];
 
@@ -110,7 +111,7 @@ describe("computeMonthViewMetrics", () => {
   it("calculates Where it went share % and MoM delta vs previous month", () => {
     const txs: TransactionRecord[] = [
       makeTx({ id: "1", kind: "expense", amount: 28000, occurred_on: "2026-12-05", category_id: "cat-rent" }),
-      makeTx({ id: "2", kind: "expense", amount: 4600, occurred_on: "2026-12-08", category_id: "cat-groceries", note: "Zepto" }),
+      makeTx({ id: "2", kind: "expense", amount: 4600, occurred_on: "2026-12-08", category_id: "cat-groceries", title: "Zepto" }),
       // Previous month: Rent same, Groceries 10000 -> -54%
       makeTx({ id: "3", kind: "expense", amount: 28000, occurred_on: "2026-11-05", category_id: "cat-rent" }),
       makeTx({ id: "4", kind: "expense", amount: 10000, occurred_on: "2026-11-12", category_id: "cat-groceries" }),
@@ -123,11 +124,11 @@ describe("computeMonthViewMetrics", () => {
     assert.equal(metrics.whereItWent[1]?.momDeltaPct, -54);
   });
 
-  it("extracts topExpenses and frequentNotes for repeat descriptions", () => {
+  it("extracts topExpenses and frequentNotes grouped by title regardless of description", () => {
     const txs: TransactionRecord[] = [
-      makeTx({ id: "1", kind: "expense", amount: 500, occurred_on: "2026-12-02", category_id: "cat-groceries", note: "Zepto" }),
-      makeTx({ id: "2", kind: "expense", amount: 1200, occurred_on: "2026-12-06", category_id: "cat-groceries", note: "zepto " }),
-      makeTx({ id: "3", kind: "expense", amount: 3000, occurred_on: "2026-12-07", category_id: "cat-rent", note: "Maintenance" }),
+      makeTx({ id: "1", kind: "expense", amount: 500, occurred_on: "2026-12-02", category_id: "cat-groceries", title: "Zepto", description: "Milk and bread" }),
+      makeTx({ id: "2", kind: "expense", amount: 1200, occurred_on: "2026-12-06", category_id: "cat-groceries", title: "zepto ", description: "Weekly veggies" }),
+      makeTx({ id: "3", kind: "expense", amount: 3000, occurred_on: "2026-12-07", category_id: "cat-rent", title: "Maintenance" }),
     ];
 
     const metrics = computeMonthViewMetrics(txs, CATEGORIES, ctx);

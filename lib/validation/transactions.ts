@@ -22,10 +22,15 @@ export const saveTransactionSchema = z
       .trim()
       .max(30, "Category name must be 30 characters or fewer.")
       .optional(),
-    note: z
+    title: z
       .string()
       .trim()
-      .max(240, "Note must be 240 characters or fewer.")
+      .max(120, "Title must be 120 characters or fewer.")
+      .optional(),
+    description: z
+      .string()
+      .trim()
+      .max(500, "Description must be 500 characters or fewer.")
       .optional(),
   })
   .superRefine((data, ctx) => {

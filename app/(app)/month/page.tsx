@@ -35,7 +35,7 @@ async function MonthOverview({
     supabase
       .from("transactions")
       .select(
-        "id, account_id, category_id, kind, amount, occurred_on, note, transfer_account_id, created_at",
+        "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
       )
       .eq("user_id", user.id)
       .gte("occurred_on", monthContext.prevMonthStartISO)
