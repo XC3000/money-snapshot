@@ -2,29 +2,29 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* Surfaces: layered blacks, never pure #000 */
-  --color-bg: #0B0B0D;
-  --color-surface-1: #141417; /* cards */
-  --color-surface-2: #1C1C20; /* raised / hover */
-  --color-surface-3: #26262B; /* inputs, chips */
-  --color-line: #2A2A30;      /* hairline borders */
+  /* Surfaces (Light defaults; overridden in .dark) */
+  --color-bg: #EEEBE5;
+  --color-surface-1: #F6F4F0;
+  --color-surface-2: #FFFFFF;
+  --color-surface-3: #E4E0D8;
+  --color-line: #DAD5CC;
 
   /* Text */
-  --color-ink: #F4F2EE;       /* warm white */
-  --color-ink-2: #A3A1A8;     /* secondary */
-  --color-ink-3: #6B6970;     /* labels, captions */
+  --color-ink: #17161A;
+  --color-ink-2: #55535A;
+  --color-ink-3: #8A8790;
 
-  /* Accent: use on 1-2 things per screen */
-  --color-gold: #D9B97A;
-  --color-gold-soft: #D9B97A1F;
+  /* Accent: max 2 elements per screen */
+  --color-gold: #A8843F;
+  --color-gold-soft: #A8843F1F;
 
   /* Money semantics: only on amounts and deltas */
-  --color-in: #5FD39A;        /* income / up */
-  --color-out: #F07A6A;       /* spend / down */
-  --color-warn: #E8B45A;
+  --color-in: #1F9D62;
+  --color-out: #D2513F;
+  --color-warn: #B7801F;
 
   /* Type */
   --font-display: var(--font-instrument-serif), "Instrument Serif", serif;
@@ -42,6 +42,21 @@
 }
 
 :root {
+  color-scheme: light;
+  --color-bg: #EEEBE5;
+  --color-surface-1: #F6F4F0;
+  --color-surface-2: #FFFFFF;
+  --color-surface-3: #E4E0D8;
+  --color-line: #DAD5CC;
+  --color-ink: #17161A;
+  --color-ink-2: #55535A;
+  --color-ink-3: #8A8790;
+  --color-gold: #A8843F;
+  --color-gold-soft: #A8843F1F;
+  --color-in: #1F9D62;
+  --color-out: #D2513F;
+  --color-warn: #B7801F;
+
   --background: var(--color-bg);
   --foreground: var(--color-ink);
   --card: var(--color-surface-1);
@@ -49,15 +64,15 @@
   --popover: var(--color-surface-2);
   --popover-foreground: var(--color-ink);
   --primary: var(--color-gold);
-  --primary-foreground: var(--color-bg);
+  --primary-foreground: #17161A;
   --secondary: var(--color-surface-2);
   --secondary-foreground: var(--color-ink);
-  --muted: var(--color-surface-2);
+  --muted: var(--color-surface-3);
   --muted-foreground: var(--color-ink-2);
   --accent: var(--color-surface-3);
   --accent-foreground: var(--color-ink);
   --destructive: var(--color-out);
-  --destructive-foreground: var(--color-bg);
+  --destructive-foreground: #F6F4F0;
   --border: var(--color-line);
   --input: var(--color-surface-3);
   --ring: var(--color-gold);
@@ -70,7 +85,7 @@
   --sidebar: var(--color-surface-1);
   --sidebar-foreground: var(--color-ink);
   --sidebar-primary: var(--color-gold);
-  --sidebar-primary-foreground: var(--color-bg);
+  --sidebar-primary-foreground: #F6F4F0;
   --sidebar-accent: var(--color-surface-2);
   --sidebar-accent-foreground: var(--color-ink);
   --sidebar-border: var(--color-line);
@@ -78,6 +93,21 @@
 }
 
 .dark {
+  color-scheme: dark;
+  --color-bg: #0B0B0D;
+  --color-surface-1: #141417;
+  --color-surface-2: #1C1C20;
+  --color-surface-3: #26262B;
+  --color-line: #2A2A30;
+  --color-ink: #F4F2EE;
+  --color-ink-2: #A3A1A8;
+  --color-ink-3: #6B6970;
+  --color-gold: #D9B97A;
+  --color-gold-soft: #D9B97A1F;
+  --color-in: #5FD39A;
+  --color-out: #F07A6A;
+  --color-warn: #E8B45A;
+
   --background: var(--color-bg);
   --foreground: var(--color-ink);
   --card: var(--color-surface-1);
@@ -85,7 +115,7 @@
   --popover: var(--color-surface-2);
   --popover-foreground: var(--color-ink);
   --primary: var(--color-gold);
-  --primary-foreground: var(--color-bg);
+  --primary-foreground: #0B0B0D;
   --secondary: var(--color-surface-2);
   --secondary-foreground: var(--color-ink);
   --muted: var(--color-surface-2);
@@ -93,10 +123,18 @@
   --accent: var(--color-surface-3);
   --accent-foreground: var(--color-ink);
   --destructive: var(--color-out);
-  --destructive-foreground: var(--color-bg);
+  --destructive-foreground: #0B0B0D;
   --border: var(--color-line);
   --input: var(--color-surface-3);
   --ring: var(--color-gold);
+  --sidebar: var(--color-surface-1);
+  --sidebar-foreground: var(--color-ink);
+  --sidebar-primary: var(--color-gold);
+  --sidebar-primary-foreground: #0B0B0D;
+  --sidebar-accent: var(--color-surface-2);
+  --sidebar-accent-foreground: var(--color-ink);
+  --sidebar-border: var(--color-line);
+  --sidebar-ring: var(--color-gold);
 }
 
 @theme inline {
@@ -148,7 +186,6 @@
   }
 
   html {
-    color-scheme: dark;
     @apply font-sans;
   }
 
@@ -165,8 +202,31 @@
   }
 }
 
-/* Raised and pressed look (CRED-style physical feel) */
+/* View Transitions API theme reveal */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.theme-crossfade,
+.theme-crossfade * {
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease !important;
+}
+
+/* Raised and pressed physical surface styles */
 .raised {
+  background: linear-gradient(145deg, #FAF8F5, #EFECE6);
+  box-shadow: 6px 6px 16px #D3CEC4, -6px -6px 16px #FFFFFF,
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  border: 1px solid var(--color-line);
+}
+
+.dark .raised {
   background: linear-gradient(145deg, #18181C, #111114);
   box-shadow: 6px 6px 16px #050506, -4px -4px 12px #1F1F24,
     inset 0 1px 0 #ffffff0A;
@@ -174,6 +234,10 @@
 }
 
 .pressed {
+  box-shadow: inset 4px 4px 10px #D3CEC4, inset -4px -4px 10px #FFFFFF;
+}
+
+.dark .pressed {
   box-shadow: inset 4px 4px 10px #050506, inset -3px -3px 8px #1F1F24;
 }
 
@@ -187,7 +251,7 @@
   line-height: 16px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--color-ink-3);
+  color: var(--color-ink-2);
 }
 
 @keyframes vault-shimmer {
@@ -208,11 +272,26 @@
     var(--color-surface-2) 100%
   );
   background-size: 200% 100%;
-  animation: vault-shimmer 1.6s infinite linear;
+  animation: vault-shimmer 1.8s infinite linear;
+}
+
+@keyframes gold-mesh-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, -4%, 0) scale(1.06);
+  }
+}
+
+.auth-gold-mesh {
+  animation: gold-mesh-drift 14s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vault-skeleton {
+  .vault-skeleton,
+  .auth-gold-mesh {
     animation: none;
   }
 }

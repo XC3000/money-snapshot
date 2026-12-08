@@ -142,10 +142,10 @@ export function AppShell({
               }
               aria-label="Add transaction"
               className={cn(
-                "-mt-5 flex size-14 items-center justify-center rounded-full border border-line bg-gold text-bg transition-shadow",
+                "-mt-5 flex size-14 items-center justify-center rounded-full border border-line bg-gold text-primary-foreground transition-shadow",
                 addPressed
                   ? "pressed"
-                  : "shadow-[0_8px_20px_rgba(5,5,6,0.75)]",
+                  : "shadow-[0_8px_20px_rgba(5,5,6,0.35)]",
               )}
             >
               <Plus className="size-6 stroke-[2.25]" aria-hidden="true" />
