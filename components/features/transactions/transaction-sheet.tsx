@@ -468,22 +468,35 @@ function TransactionForm({
             {error}
           </p>
         ) : null}
+
+        {editing ? (
+          <div className="mt-auto border-t border-border/70 pt-4">
+            <Button
+              type="button"
+              variant="destructive"
+              size="lg"
+              disabled={isPending}
+              className="press h-10 w-full"
+              onClick={handleDelete}
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete transaction
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-2 border-t border-border p-4">
-        {editing ? (
-          <Button
-            type="button"
-            variant="destructive"
-            size="lg"
-            disabled={isPending}
-            className="press h-10"
-            onClick={handleDelete}
-          >
-            <Trash2 className="size-4" aria-hidden="true" />
-            Delete
-          </Button>
-        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          disabled={isPending}
+          className="press h-10"
+          onClick={onDone}
+        >
+          Cancel
+        </Button>
         <Button
           type="submit"
           variant="gold"

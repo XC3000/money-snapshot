@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Inbox } from "lucide-react";
 import type { TransactionRecord } from "@/lib/types/finance";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Panel } from "@/components/ui/fields";
+import {
+  DailyLedgerCards,
+  groupTransactionsByDay,
+} from "@/components/features/transactions/daily-ledger-cards";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
-import { TransactionListRow } from "@/components/features/transactions/transaction-list-row";
 
-const MAX_RECENT_ITEMS = 6;
+const MAX_RECENT_ITEMS = 8;
 
 function sortRecent(list: TransactionRecord[]): TransactionRecord[] {
   return [...list]
@@ -23,8 +26,10 @@ function sortRecent(list: TransactionRecord[]): TransactionRecord[] {
 
 export function RecentTransactionsPanel({
   transactions,
+  todayIso,
 }: {
   transactions: TransactionRecord[];
+  todayIso: string;
 }) {
   const { openNew, subscribeTransactionEvents } = useQuickAdd();
   const [items, setItems] = useState<TransactionRecord[]>(transactions);
@@ -66,6 +71,8 @@ export function RecentTransactionsPanel({
     });
   }, [subscribeTransactionEvents]);
 
+  const groups = useMemo(() => groupTransactionsByDay(items), [items]);
+
   return (
     <Panel
       title="Recent transactions"
@@ -89,16 +96,13 @@ export function RecentTransactionsPanel({
           onAction={() => openNew()}
         />
       ) : (
-        <ul className="grid grid-cols-1 gap-x-6 divide-y divide-border md:grid-cols-2 md:divide-y-0">
-          {items.map((tx) => (
-            <TransactionListRow
-              key={tx.id}
-              tx={tx}
-              showDate
-              isNew={tx.id === recentCommitId}
-            />
-          ))}
-        </ul>
+        <DailyLedgerCards
+          groups={groups}
+          todayIso={todayIso}
+          showMonthInHeader
+          showDelete
+          recentCommitId={recentCommitId}
+        />
       )}
     </Panel>
   );

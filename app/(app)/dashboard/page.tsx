@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   computeDashboardMetrics,
+  formatLocalDateISO,
   getSixMonthWindowStartISO,
 } from "@/lib/analytics/dashboard";
 import { ACCOUNT_TYPE_META } from "@/lib/format/icons";
@@ -35,6 +36,7 @@ async function DashboardOverview() {
   }
 
   const now = new Date();
+  const todayIso = formatLocalDateISO(now);
   const sixMonthsStartIso = getSixMonthWindowStartISO(now);
 
   const [profileRes, accountsRes, categoriesRes, transactionsRes] =
@@ -90,7 +92,7 @@ async function DashboardOverview() {
   }));
 
   const metrics = computeDashboardMetrics(windowTransactions, categories, now);
-  const recentTransactions = windowTransactions.slice(0, 6);
+  const recentTransactions = windowTransactions.slice(0, 8);
 
   const firstName =
     displayName?.split(" ")[0] || user.email?.split("@")[0] || "friend";
@@ -176,7 +178,10 @@ async function DashboardOverview() {
 
       <IncomeVsExpenseCard data={metrics.incomeVsExpense} />
 
-      <RecentTransactionsPanel transactions={recentTransactions} />
+      <RecentTransactionsPanel
+        transactions={recentTransactions}
+        todayIso={todayIso}
+      />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { formatLocalDateISO } from "@/lib/analytics/dashboard";
+import { parseMonthParam } from "@/lib/analytics/month";
 import { createClient } from "@/lib/supabase/server";
 import { TransactionsView } from "@/components/features/transactions/transactions-view";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -7,21 +9,27 @@ import type { TransactionRecord } from "@/lib/types/finance";
 
 const PAGE_SIZE = 30;
 
+interface TransactionsSearchParams {
+  month?: string;
+  scope?: string;
+  q?: string;
+  type?: string;
+  account?: string;
+  category?: string;
+  from?: string;
+  to?: string;
+  page?: string;
+}
+
 async function TransactionsData({
   searchParams,
 }: {
-  searchParams: Promise<{
-    q?: string;
-    type?: string;
-    account?: string;
-    category?: string;
-    from?: string;
-    to?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<TransactionsSearchParams>;
 }) {
   const params = await searchParams;
   const currentPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const isAllTime =
+    params.scope === "all" || Boolean(params.from || params.to);
 
   const supabase = await createClient();
   const {
@@ -32,6 +40,10 @@ async function TransactionsData({
     redirect("/login");
   }
 
+  const now = new Date();
+  const todayIso = formatLocalDateISO(now);
+  const monthContext = parseMonthParam(params.month, now);
+
   let query = supabase
     .from("transactions")
     .select(
@@ -41,6 +53,12 @@ async function TransactionsData({
     .eq("user_id", user.id)
     .order("occurred_on", { ascending: false })
     .order("created_at", { ascending: false });
+
+  if (!isAllTime) {
+    query = query
+      .gte("occurred_on", monthContext.monthStartISO)
+      .lte("occurred_on", monthContext.monthEndISO);
+  }
 
   if (
     params.type === "income" ||
@@ -72,7 +90,9 @@ async function TransactionsData({
 
   const fromIdx = (currentPage - 1) * PAGE_SIZE;
   const toIdx = fromIdx + PAGE_SIZE - 1;
-  const { data, count } = await query.range(fromIdx, toIdx);
+  const { data, count } = isAllTime
+    ? await query.range(fromIdx, toIdx)
+    : await query;
 
   const transactions: TransactionRecord[] = (data ?? []).map((row) => ({
     ...row,
@@ -85,6 +105,9 @@ async function TransactionsData({
       totalCount={count ?? transactions.length}
       currentPage={currentPage}
       pageSize={PAGE_SIZE}
+      monthContext={monthContext}
+      isAllTime={isAllTime}
+      todayIso={todayIso}
     />
   );
 }
@@ -92,22 +115,14 @@ async function TransactionsData({
 export default function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    q?: string;
-    type?: string;
-    account?: string;
-    category?: string;
-    from?: string;
-    to?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<TransactionsSearchParams>;
 }) {
   return (
     <Suspense
       fallback={
         <div className="flex flex-col gap-4">
           <Skeleton className="h-12 w-56" />
-          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
           <Skeleton className="h-64 w-full rounded-2xl" />
         </div>
       }

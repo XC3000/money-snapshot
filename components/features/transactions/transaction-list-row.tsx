@@ -16,6 +16,12 @@ import { cn } from "@/lib/utils";
 import { useQuickAdd } from "./quick-add-provider";
 import { TransactionTagPopoverBody } from "./transaction-tag-popover";
 
+/**
+ * Streamlined 3-column transaction row:
+ * Column 1: Category [Icon + Name] (clickable to switch/add tag on the fly)
+ * Column 2: Title & Account (plus optional date label)
+ * Column 3: Right-aligned tabular INR amount
+ */
 export function TransactionListRow({
   tx,
   showDate = false,
@@ -44,30 +50,56 @@ export function TransactionListRow({
   const color =
     tx.kind === "transfer"
       ? "var(--chart-4)"
-      : resolveCategoryColor(category?.color, category?.icon, Math.max(0, categoryIndex));
+      : resolveCategoryColor(
+          category?.color,
+          category?.icon,
+          Math.max(0, categoryIndex),
+        );
 
-  const title = tx.title || category?.name || "Transfer";
-  const subtitle =
+  const categoryLabel =
+    tx.kind === "transfer"
+      ? "Transfer"
+      : (category?.name ?? "Uncategorised");
+  const title = tx.title || categoryLabel;
+  const accountText =
     tx.kind === "transfer"
       ? `${account?.name ?? "Account"} → ${toAccount?.name ?? "Account"}`
-      : `${category?.name ?? "Uncategorised"} · ${account?.name ?? ""}`;
+      : (account?.name ?? "Account");
   const dateLabel = new Date(`${tx.occurred_on}T00:00:00`).toLocaleDateString(
     "en-IN",
     { day: "numeric", month: "short" },
   );
+  const subtitle = showDate ? `${dateLabel} · ${accountText}` : accountText;
 
   function handleDelete() {
     requestDeleteTransaction(tx);
   }
 
-  const rowDetails = (
+  const categoryChip = (
+    <span className="flex min-w-0 items-center gap-2">
+      <span
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg"
+        style={{
+          background: `color-mix(in oklch, ${color} 18%, transparent)`,
+          color,
+        }}
+        aria-hidden="true"
+      >
+        <Icon className="size-4" />
+      </span>
+      <span className="truncate text-xs font-medium text-muted-foreground sm:text-[13px]">
+        {categoryLabel}
+      </span>
+    </span>
+  );
+
+  const titleAndAmount = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-medium text-foreground">
           {title}
         </span>
         <span className="truncate text-xs text-muted-foreground">
-          {showDate ? `${dateLabel} · ` : ""}
           {subtitle}
         </span>
       </span>
@@ -83,19 +115,19 @@ export function TransactionListRow({
                     ? "var(--income)"
                     : tx.kind === "transfer"
                       ? "var(--muted-foreground)"
-                      : "var(--foreground)",
+                      : "var(--expense)",
               }
             : undefined
         }
         transition={{ duration: 0.3 }}
         className={cn(
-          "shrink-0 text-sm font-semibold tabular-nums",
+          "shrink-0 text-right text-sm font-semibold tabular-nums",
           tx.kind === "income" && "text-income",
-          tx.kind === "expense" && "text-foreground",
+          tx.kind === "expense" && "text-expense",
           tx.kind === "transfer" && "text-muted-foreground",
         )}
       >
-        {tx.kind === "income" ? "+" : tx.kind === "expense" ? "−" : ""}
+        {tx.kind === "income" ? "+" : ""}
         {formatINR(tx.amount)}
       </motion.span>
     </>
@@ -124,19 +156,10 @@ export function TransactionListRow({
         <button
           type="button"
           onClick={() => openEdit(tx)}
-          className="press flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:gap-3"
         >
-          <span
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl"
-            style={{
-              background: `color-mix(in oklch, ${color} 22%, transparent)`,
-              color,
-            }}
-            aria-hidden="true"
-          >
-            <Icon className="size-5" />
-          </span>
-          {rowDetails}
+          <span className="w-24 shrink-0 sm:w-32 md:w-36">{categoryChip}</span>
+          {titleAndAmount}
         </button>
       ) : (
         <>
@@ -147,16 +170,12 @@ export function TransactionListRow({
                   type="button"
                   data-keep-sheet-open="true"
                   title="Change category tag"
-                  aria-label={`Change category tag for ${title}`}
-                  className="press ml-2 flex size-10 shrink-0 items-center justify-center rounded-xl transition-shadow hover:ring-2 hover:ring-ring/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                  style={{
-                    background: `color-mix(in oklch, ${color} 22%, transparent)`,
-                    color,
-                  }}
+                  aria-label={`Change category tag for ${title} (${categoryLabel})`}
+                  className="press flex w-24 shrink-0 items-center rounded-xl px-2 py-2 text-left transition-colors hover:bg-muted/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:w-32 md:w-36"
                 />
               }
             >
-              <Icon className="size-5" aria-hidden="true" />
+              {categoryChip}
             </PopoverTrigger>
             <PopoverContent
               align="start"
@@ -176,9 +195,9 @@ export function TransactionListRow({
           <button
             type="button"
             onClick={() => openEdit(tx)}
-            className="press flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           >
-            {rowDetails}
+            {titleAndAmount}
           </button>
         </>
       )}
@@ -188,7 +207,7 @@ export function TransactionListRow({
           type="button"
           onClick={handleDelete}
           aria-label={`Delete ${title}`}
-          className="press flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:opacity-0 md:group-hover:opacity-100"
+          className="press mr-1 flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-100 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:opacity-0 md:group-hover:opacity-100"
         >
           <Trash2 className="size-4" aria-hidden="true" />
         </button>
