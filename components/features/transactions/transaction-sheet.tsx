@@ -19,7 +19,7 @@ import {
   saveTransactionAction,
 } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
-import { resolveCategoryColor } from "@/lib/format/icons";
+import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import type { TransactionKind, TransactionRecord } from "@/lib/types/finance";
 import { saveTransactionSchema } from "@/lib/validation/transactions";
 import { Button } from "@/components/ui/button";
@@ -443,6 +443,7 @@ function TransactionForm({
               {kindCategories.map((c, idx) => {
                 const active = c.id === effectiveCategoryId;
                 const dotColor = resolveCategoryColor(c.color, c.icon, idx);
+                const CatIcon = getCategoryIcon(c.icon);
                 return (
                   <button
                     key={c.id}
@@ -461,9 +462,9 @@ function TransactionForm({
                         : undefined
                     }
                   >
-                    <span
-                      className="size-2.5 rounded-full"
-                      style={{ background: dotColor }}
+                    <CatIcon
+                      className="size-3.5 shrink-0"
+                      style={{ color: dotColor }}
                       aria-hidden="true"
                     />
                     {c.name}

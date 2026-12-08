@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Layers } from "lucide-react";
 import type { WhereItWentItem } from "@/lib/analytics/month";
 import { formatINR } from "@/lib/format/currency";
-import { resolveCategoryColor } from "@/lib/format/icons";
+import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { cn } from "@/lib/utils";
 import { Panel } from "@/components/ui/fields";
 
@@ -42,6 +42,7 @@ export function WhereItWentCard({
               item.icon,
               item.paletteIndex,
             );
+            const Icon = getCategoryIcon(item.icon);
             const hasDelta =
               item.momDeltaPct !== null && item.momDeltaPct !== 0;
             const isLower = (item.momDeltaPct ?? 0) < 0;
@@ -60,10 +61,15 @@ export function WhereItWentCard({
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ background: color }}
+                        className="flex size-6 shrink-0 items-center justify-center rounded-lg"
+                        style={{
+                          background: `color-mix(in oklch, ${color} 18%, transparent)`,
+                          color,
+                        }}
                         aria-hidden="true"
-                      />
+                      >
+                        <Icon className="size-3.5" />
+                      </span>
                       <span className="truncate font-medium text-foreground group-hover:underline">
                         {item.name}
                       </span>

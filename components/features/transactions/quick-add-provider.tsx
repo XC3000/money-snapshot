@@ -44,6 +44,7 @@ interface QuickAddContextValue {
   editing: TransactionRecord | null;
   defaultKind: TransactionKind;
   addCategoryLocal: (category: CategoryRecord) => void;
+  updateCategoryLocal: (category: CategoryRecord) => void;
   removeCategoryLocal: (categoryId: string) => void;
   emitTransactionEvent: (event: OptimisticTransactionEvent) => void;
   subscribeTransactionEvents: (listener: Listener) => () => void;
@@ -118,6 +119,12 @@ export function QuickAddProvider({
     });
   }, []);
 
+  const updateCategoryLocal = useCallback((category: CategoryRecord) => {
+    setCategories((prev) =>
+      prev.map((c) => (c.id === category.id ? category : c)),
+    );
+  }, []);
+
   const removeCategoryLocal = useCallback((categoryId: string) => {
     setCategories((prev) => prev.filter((c) => c.id !== categoryId));
   }, []);
@@ -151,6 +158,7 @@ export function QuickAddProvider({
       editing,
       defaultKind,
       addCategoryLocal,
+      updateCategoryLocal,
       removeCategoryLocal,
       emitTransactionEvent,
       subscribeTransactionEvents,
@@ -169,6 +177,7 @@ export function QuickAddProvider({
       editing,
       defaultKind,
       addCategoryLocal,
+      updateCategoryLocal,
       removeCategoryLocal,
       emitTransactionEvent,
       subscribeTransactionEvents,

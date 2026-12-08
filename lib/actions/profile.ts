@@ -5,8 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import type { CategoryRecord } from "@/lib/types/finance";
 import {
   createCategorySchema,
+  updateCategorySchema,
   updateProfileNameSchema,
   type CreateCategoryInput,
+  type UpdateCategoryInput,
   type UpdateProfileNameInput,
 } from "@/lib/validation/profile";
 
@@ -77,7 +79,7 @@ export async function createCategoryAction(
     return { ok: false, error: "You must be signed in." };
   }
 
-  const { name, kind, color } = parsed.data;
+  const { name, kind, color, icon } = parsed.data;
 
   const { data: existing, error: listError } = await supabase
     .from("categories")
@@ -105,7 +107,7 @@ export async function createCategoryAction(
       user_id: user.id,
       name,
       kind,
-      icon: "tag",
+      icon,
       color,
       is_default: false,
     })
@@ -121,6 +123,83 @@ export async function createCategoryAction(
 
   revalidateAllRoutes();
   return { ok: true, category: inserted };
+}
+
+export async function updateCategoryAction(
+  input: UpdateCategoryInput,
+): Promise<{ ok: boolean; category?: CategoryRecord; error?: string }> {
+  const parsed = updateCategorySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Check category details.",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { ok: false, error: "You must be signed in." };
+  }
+
+  const { id, name, color, icon } = parsed.data;
+
+  const { data: target, error: targetError } = await supabase
+    .from("categories")
+    .select("id, kind")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (targetError || !target) {
+    return {
+      ok: false,
+      error: targetError?.message ?? "Category not found.",
+    };
+  }
+
+  const { data: siblings, error: siblingsError } = await supabase
+    .from("categories")
+    .select("id, name")
+    .eq("user_id", user.id)
+    .eq("kind", target.kind);
+
+  if (siblingsError) {
+    return { ok: false, error: siblingsError.message };
+  }
+
+  const duplicate = (siblings ?? []).find(
+    (c) =>
+      c.id !== id && c.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  if (duplicate) {
+    return {
+      ok: false,
+      error: `"${duplicate.name}" already exists in ${target.kind} categories.`,
+    };
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from("categories")
+    .update({ name, color, icon })
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id, name, kind, icon, color, is_default")
+    .single();
+
+  if (updateError || !updated) {
+    return {
+      ok: false,
+      error: updateError?.message ?? "Could not update category.",
+    };
+  }
+
+  revalidateAllRoutes();
+  return { ok: true, category: updated };
 }
 
 export async function deleteCategoryAction(

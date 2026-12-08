@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   Download,
   Loader2,
   LogOut,
@@ -18,9 +19,14 @@ import {
   createCategoryAction,
   deleteCategoryAction,
   exportTransactionsCsvAction,
+  updateCategoryAction,
   updateProfileNameAction,
 } from "@/lib/actions/profile";
-import { CATEGORY_PALETTE, resolveCategoryColor } from "@/lib/format/icons";
+import {
+  CATEGORY_PALETTE,
+  getCategoryIcon,
+  resolveCategoryColor,
+} from "@/lib/format/icons";
 import { createClient } from "@/lib/supabase/client";
 import type { CategoryKind, CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
@@ -29,13 +35,33 @@ import { Panel, Segmented } from "@/components/ui/fields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { applyThemeWithTransition } from "@/components/ui/theme-toggle";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
+import {
+  CategoryColorSwatches,
+  CategoryIconGrid,
+  CategoryIconPickerPopover,
+} from "./category-icon-picker";
 
 interface ProfilePhase1PanelProps {
   email: string;
   displayName?: string | null;
   initialCategories?: CategoryRecord[];
+}
+
+function resolvePaletteDefault(
+  color?: string | null,
+  icon?: string | null,
+  idx = 0,
+): (typeof CATEGORY_PALETTE)[number] {
+  const resolved = resolveCategoryColor(color, icon, idx);
+  const match = CATEGORY_PALETTE.find((p) => p === resolved);
+  return match ?? CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
 }
 
 export function ProfilePhase1Panel({
@@ -45,7 +71,8 @@ export function ProfilePhase1Panel({
 }: ProfilePhase1PanelProps) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const { addCategoryLocal, removeCategoryLocal } = useQuickAdd();
+  const { addCategoryLocal, updateCategoryLocal, removeCategoryLocal } =
+    useQuickAdd();
 
   const [mounted, setMounted] = useState(false);
   const [savedName, setSavedName] = useState(displayName ?? "");
@@ -59,6 +86,7 @@ export function ProfilePhase1Panel({
   const [catName, setCatName] = useState("");
   const [catKind, setCatKind] = useState<CategoryKind>("expense");
   const [catColor, setCatColor] = useState<string>(CATEGORY_PALETTE[0]);
+  const [catIcon, setCatIcon] = useState<string>("tag");
   const [addingCategory, setAddingCategory] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -76,7 +104,8 @@ export function ProfilePhase1Panel({
   }, [initialCategories]);
 
   const trimmedName = nameInput.trim();
-  const isNameDirty = trimmedName.length > 0 && trimmedName !== savedName.trim();
+  const isNameDirty =
+    trimmedName.length > 0 && trimmedName !== savedName.trim();
 
   const expenseCategories = useMemo(
     () => categories.filter((c) => c.kind === "expense"),
@@ -160,6 +189,7 @@ export function ProfilePhase1Panel({
         name: clean,
         kind: catKind,
         color: catColor as (typeof CATEGORY_PALETTE)[number],
+        icon: catIcon,
       });
       if (!res.ok || !res.category) {
         toast.error(res.error ?? "Could not create category.");
@@ -169,11 +199,31 @@ export function ProfilePhase1Panel({
       setCategories((prev) => [...prev, created]);
       addCategoryLocal(created);
       setCatName("");
+      setCatIcon("tag");
       toast.success(`Added "${created.name}"`);
       router.refresh();
     } finally {
       setAddingCategory(false);
     }
+  }
+
+  async function handleUpdateCategory(updated: {
+    id: string;
+    name: string;
+    color: (typeof CATEGORY_PALETTE)[number];
+    icon: string;
+  }): Promise<boolean> {
+    const res = await updateCategoryAction(updated);
+    if (!res.ok || !res.category) {
+      toast.error(res.error ?? "Could not update category.");
+      return false;
+    }
+    const saved = res.category;
+    setCategories((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+    updateCategoryLocal(saved);
+    toast.success(`Updated "${saved.name}"`);
+    router.refresh();
+    return true;
   }
 
   async function handleDeleteCategory(category: CategoryRecord) {
@@ -309,7 +359,15 @@ export function ProfilePhase1Panel({
       </div>
 
       {/* Categories management */}
-      <Panel title="Categories" className="rounded-3xl">
+      <Panel
+        title="Categories"
+        className="rounded-3xl"
+        action={
+          <span className="text-xs text-muted-foreground">
+            Click any tag to customize its icon or color
+          </span>
+        }
+      >
         <form
           onSubmit={handleAddCategory}
           className="flex flex-col gap-3 rounded-2xl bg-muted/55 p-3.5"
@@ -318,14 +376,21 @@ export function ProfilePhase1Panel({
             New category
           </Label>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <Input
-              id="new-category-name"
-              value={catName}
-              maxLength={30}
-              onChange={(e) => setCatName(e.target.value)}
-              placeholder="Pets, Gifts, Subscriptions…"
-              className="h-10 flex-1 bg-card"
-            />
+            <div className="flex flex-1 items-center gap-2">
+              <CategoryIconPickerPopover
+                value={catIcon}
+                accentColor={catColor}
+                onChange={setCatIcon}
+              />
+              <Input
+                id="new-category-name"
+                value={catName}
+                maxLength={30}
+                onChange={(e) => setCatName(e.target.value)}
+                placeholder="Pets, Gifts, Subscriptions…"
+                className="h-10 flex-1 bg-card"
+              />
+            </div>
 
             <Segmented<CategoryKind>
               label="Category type"
@@ -338,31 +403,7 @@ export function ProfilePhase1Panel({
               ]}
             />
 
-            <div
-              role="radiogroup"
-              aria-label="Category color"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              {CATEGORY_PALETTE.map((swatch, idx) => {
-                const selected = catColor === swatch;
-                return (
-                  <button
-                    key={swatch}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    aria-label={`Color ${idx + 1}`}
-                    onClick={() => setCatColor(swatch)}
-                    className={cn(
-                      "press size-6 rounded-full transition-transform focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-                      selected &&
-                        "ring-2 ring-foreground ring-offset-2 ring-offset-card",
-                    )}
-                    style={{ background: swatch }}
-                  />
-                );
-              })}
-            </div>
+            <CategoryColorSwatches value={catColor} onChange={setCatColor} />
 
             <Button
               type="submit"
@@ -383,12 +424,14 @@ export function ProfilePhase1Panel({
             title="Expense"
             categories={expenseCategories}
             deletingId={deletingId}
+            onUpdate={handleUpdateCategory}
             onDelete={handleDeleteCategory}
           />
           <CategoryPillGroup
             title="Income"
             categories={incomeCategories}
             deletingId={deletingId}
+            onUpdate={handleUpdateCategory}
             onDelete={handleDeleteCategory}
           />
         </div>
@@ -401,11 +444,18 @@ function CategoryPillGroup({
   title,
   categories,
   deletingId,
+  onUpdate,
   onDelete,
 }: {
   title: string;
   categories: CategoryRecord[];
   deletingId: string | null;
+  onUpdate: (input: {
+    id: string;
+    name: string;
+    color: (typeof CATEGORY_PALETTE)[number];
+    icon: string;
+  }) => Promise<boolean>;
   onDelete: (cat: CategoryRecord) => void;
 }) {
   return (
@@ -415,42 +465,178 @@ function CategoryPillGroup({
         <p className="text-xs text-muted-foreground">No categories yet.</p>
       ) : (
         <ul className="flex flex-wrap gap-2">
-          {categories.map((cat, idx) => {
-            const dotColor = resolveCategoryColor(cat.color, cat.icon, idx);
-            const isDeleting = deletingId === cat.id;
-
-            return (
-              <li
-                key={cat.id}
-                className="inline-flex items-center gap-2 rounded-full py-1.5 pr-2 pl-3 text-xs font-medium text-foreground"
-                style={{
-                  background: `color-mix(in oklch, ${dotColor} 18%, transparent)`,
-                }}
-              >
-                <span
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ background: dotColor }}
-                  aria-hidden="true"
-                />
-                <span>{cat.name}</span>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => onDelete(cat)}
-                  aria-label={`Delete ${cat.name}`}
-                  className="press flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
-                >
-                  {isDeleting ? (
-                    <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Trash2 className="size-3" aria-hidden="true" />
-                  )}
-                </button>
-              </li>
-            );
-          })}
+          {categories.map((cat, idx) => (
+            <EditableCategoryPill
+              key={cat.id}
+              category={cat}
+              index={idx}
+              isDeleting={deletingId === cat.id}
+              onUpdate={onUpdate}
+              onDelete={() => onDelete(cat)}
+            />
+          ))}
         </ul>
       )}
     </div>
+  );
+}
+
+function EditableCategoryPill({
+  category,
+  index,
+  isDeleting,
+  onUpdate,
+  onDelete,
+}: {
+  category: CategoryRecord;
+  index: number;
+  isDeleting: boolean;
+  onUpdate: (input: {
+    id: string;
+    name: string;
+    color: (typeof CATEGORY_PALETTE)[number];
+    icon: string;
+  }) => Promise<boolean>;
+  onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draftName, setDraftName] = useState(category.name);
+  const [draftColor, setDraftColor] = useState<string>(
+    resolvePaletteDefault(category.color, category.icon, index),
+  );
+  const [draftIcon, setDraftIcon] = useState<string>(category.icon || "tag");
+  const [saving, setSaving] = useState(false);
+
+  const dotColor = resolveCategoryColor(category.color, category.icon, index);
+  const Icon = getCategoryIcon(category.icon);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      setDraftName(category.name);
+      setDraftColor(resolvePaletteDefault(category.color, category.icon, index));
+      setDraftIcon(category.icon || "tag");
+    }
+    setOpen(nextOpen);
+  }
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    const clean = draftName.trim();
+    if (!clean) return;
+
+    setSaving(true);
+    try {
+      const ok = await onUpdate({
+        id: category.id,
+        name: clean,
+        color: draftColor as (typeof CATEGORY_PALETTE)[number],
+        icon: draftIcon,
+      });
+      if (ok) {
+        setOpen(false);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <li
+      className="inline-flex items-center gap-1 rounded-full py-1 pr-1.5 pl-1.5 text-xs font-medium text-foreground"
+      style={{
+        background: `color-mix(in oklch, ${dotColor} 18%, transparent)`,
+      }}
+    >
+      <Popover open={open} onOpenChange={handleOpenChange}>
+        <PopoverTrigger
+          aria-label={`Edit ${category.name}`}
+          className="press inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 hover:bg-background/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Icon
+            className="size-3.5 shrink-0"
+            style={{ color: dotColor }}
+            aria-hidden="true"
+          />
+          <span>{category.name}</span>
+        </PopoverTrigger>
+
+        <PopoverContent
+          align="start"
+          sideOffset={6}
+          className="w-76 gap-3 rounded-2xl p-3.5"
+        >
+          <form onSubmit={handleSave} className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label
+                htmlFor={`edit-cat-${category.id}`}
+                className="text-xs text-muted-foreground"
+              >
+                Category name
+              </Label>
+              <Input
+                id={`edit-cat-${category.id}`}
+                value={draftName}
+                maxLength={30}
+                onChange={(e) => setDraftName(e.target.value)}
+                className="h-9 text-sm"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-muted-foreground">Color</span>
+              <CategoryColorSwatches
+                value={draftColor}
+                onChange={setDraftColor}
+                size="sm"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-muted-foreground">Icon</span>
+              <CategoryIconGrid
+                value={draftIcon}
+                accentColor={draftColor}
+                onSelect={setDraftIcon}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-2.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setOpen(false)}
+                disabled={saving}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!draftName.trim() || saving}
+                isLoading={saving}
+              >
+                {!saving ? <Check className="size-3.5" aria-hidden="true" /> : null}
+                Save
+              </Button>
+            </div>
+          </form>
+        </PopoverContent>
+      </Popover>
+
+      <button
+        type="button"
+        disabled={isDeleting}
+        onClick={onDelete}
+        aria-label={`Delete ${category.name}`}
+        className="press flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+      >
+        {isDeleting ? (
+          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+        ) : (
+          <Trash2 className="size-3" aria-hidden="true" />
+        )}
+      </button>
+    </li>
   );
 }

@@ -5,7 +5,7 @@ import { ArrowRight, PieChart as PieChartIcon } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { CategorySpendItem } from "@/lib/analytics/dashboard";
 import { formatINR, formatINRCompact } from "@/lib/format/currency";
-import { resolveCategoryColor } from "@/lib/format/icons";
+import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Panel } from "@/components/ui/fields";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
@@ -16,6 +16,7 @@ interface ChartSlice {
   amount: number;
   percentage: number;
   fill: string;
+  icon: string | null;
 }
 
 export function SpendingByCategoryCard({
@@ -34,6 +35,7 @@ export function SpendingByCategoryCard({
     amount: item.amount,
     percentage: item.percentage,
     fill: resolveCategoryColor(item.color, item.icon, item.paletteIndex),
+    icon: item.icon,
   }));
 
   return (
@@ -117,26 +119,29 @@ export function SpendingByCategoryCard({
           </div>
 
           <ul className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
-            {chartData.slice(0, 6).map((slice) => (
-              <li
-                key={slice.name}
-                className="flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ background: slice.fill }}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate font-medium text-foreground">
-                    {slice.name}
+            {chartData.slice(0, 6).map((slice) => {
+              const Icon = getCategoryIcon(slice.icon);
+              return (
+                <li
+                  key={slice.name}
+                  className="flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon
+                      className="size-3.5 shrink-0"
+                      style={{ color: slice.fill }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-medium text-foreground">
+                      {slice.name}
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
-                  {formatINRCompact(slice.amount)}
-                </span>
-              </li>
-            ))}
+                  <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
+                    {formatINRCompact(slice.amount)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
