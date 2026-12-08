@@ -32,6 +32,9 @@ interface QuickAddContextValue {
   openEdit: (tx: TransactionRecord) => void;
   close: () => void;
   isOpen: boolean;
+  isQuickExpenseOpen: boolean;
+  openQuickExpense: () => void;
+  closeQuickExpense: () => void;
   editing: TransactionRecord | null;
   defaultKind: TransactionKind;
   addCategoryLocal: (category: CategoryRecord) => void;
@@ -54,6 +57,7 @@ export function QuickAddProvider({
   const [categories, setCategories] =
     useState<CategoryRecord[]>(initialCategories);
   const [isOpen, setIsOpen] = useState(false);
+  const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
   const [editing, setEditing] = useState<TransactionRecord | null>(null);
   const [defaultKind, setDefaultKind] = useState<TransactionKind>("expense");
 
@@ -81,6 +85,15 @@ export function QuickAddProvider({
 
   const close = useCallback(() => {
     setIsOpen(false);
+  }, []);
+
+  const openQuickExpense = useCallback(() => {
+    setIsOpen(false);
+    setIsQuickExpenseOpen(true);
+  }, []);
+
+  const closeQuickExpense = useCallback(() => {
+    setIsQuickExpenseOpen(false);
   }, []);
 
   const addCategoryLocal = useCallback((category: CategoryRecord) => {
@@ -112,6 +125,9 @@ export function QuickAddProvider({
       openEdit,
       close,
       isOpen,
+      isQuickExpenseOpen,
+      openQuickExpense,
+      closeQuickExpense,
       editing,
       defaultKind,
       addCategoryLocal,
@@ -125,6 +141,9 @@ export function QuickAddProvider({
       openEdit,
       close,
       isOpen,
+      isQuickExpenseOpen,
+      openQuickExpense,
+      closeQuickExpense,
       editing,
       defaultKind,
       addCategoryLocal,

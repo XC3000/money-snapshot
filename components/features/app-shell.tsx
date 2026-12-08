@@ -12,6 +12,7 @@ import {
   Plus,
   UserRound,
   Wallet,
+  Zap,
 } from "lucide-react";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -19,6 +20,7 @@ import {
   QuickAddProvider,
   useQuickAdd,
 } from "@/components/features/transactions/quick-add-provider";
+import { QuickExpenseModal } from "@/components/features/transactions/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
 import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
@@ -87,6 +89,7 @@ export function AppNavigationShell({
           {children}
         </ShellInner>
         <GlobalTransactionSheet />
+        <QuickExpenseModal />
       </QuickAddProvider>
     </MotionConfig>
   );
@@ -102,7 +105,7 @@ function ShellInner({
   displayName?: string | null;
 }) {
   const pathname = usePathname();
-  const { openNew } = useQuickAdd();
+  const { openNew, openQuickExpense } = useQuickAdd();
   const displayLabel = displayName || userEmail?.split("@")[0] || "Account";
   const initials = displayLabel
     .split(/[\s._-]+/)
@@ -114,12 +117,11 @@ function ShellInner({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key.toLowerCase() !== "n" ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey
-      ) {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key !== "n" && key !== "q") {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -133,11 +135,15 @@ function ShellInner({
         return;
       }
       event.preventDefault();
-      openNew();
+      if (key === "q") {
+        openQuickExpense();
+      } else {
+        openNew();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openNew]);
+  }, [openNew, openQuickExpense]);
 
   return (
     <div className="flex min-h-dvh">
@@ -155,19 +161,35 @@ function ShellInner({
           <ThemeToggle />
         </div>
 
-        <button
-          type="button"
-          onClick={() => openNew()}
-          className="press flex items-center justify-between rounded-xl bg-gold px-4 py-3 text-sm font-semibold text-gold-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-        >
-          <span className="flex items-center gap-2">
-            <Plus className="size-4" aria-hidden="true" />
-            Add transaction
-          </span>
-          <kbd className="rounded-md bg-gold-foreground/10 px-1.5 py-0.5 font-sans text-xs">
-            N
-          </kbd>
-        </button>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => openNew()}
+            className="press flex items-center justify-between rounded-xl bg-gold px-4 py-3 text-sm font-semibold text-gold-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <span className="flex items-center gap-2">
+              <Plus className="size-4" aria-hidden="true" />
+              Add transaction
+            </span>
+            <kbd className="rounded-md bg-gold-foreground/10 px-1.5 py-0.5 font-sans text-xs">
+              N
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openQuickExpense()}
+            className="press flex items-center justify-between rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground shadow-2xs hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <span className="flex items-center gap-2">
+              <Zap className="size-4 text-expense" aria-hidden="true" />
+              Quick expense
+            </span>
+            <kbd className="rounded-md bg-muted px-1.5 py-0.5 font-sans text-xs text-muted-foreground">
+              Q
+            </kbd>
+          </button>
+        </div>
 
         <nav aria-label="Main" className="flex flex-col gap-1">
           {nav.map((item) => {
@@ -236,7 +258,17 @@ function ShellInner({
         </main>
       </div>
 
-      {/* Mobile Floating Gold Add Button */}
+      {/* Mobile Floating Quick Expense & Gold Add Buttons */}
+      <button
+        type="button"
+        onClick={() => openQuickExpense()}
+        aria-label="Quick add expense"
+        title="Quick add expense"
+        className="press fixed right-5 bottom-[10.25rem] z-40 flex size-12 items-center justify-center rounded-2xl border border-border bg-card text-expense shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
+      >
+        <Zap className="size-5" aria-hidden="true" />
+      </button>
+
       <button
         type="button"
         onClick={() => openNew()}
