@@ -25,7 +25,7 @@ export async function recordActivityLog(
   entry: ActivityLogInput,
 ): Promise<void> {
   try {
-    await supabase.from("activity_logs").insert({
+    const { error } = await supabase.from("activity_logs").insert({
       user_id: entry.userId,
       action: entry.action,
       entity_type: entry.entityType,
@@ -34,9 +34,13 @@ export async function recordActivityLog(
       summary: entry.summary,
       details: entry.details ?? {},
     });
+    if (error) {
+      console.error("[activity_logs] insert failed:", error.message);
+      return;
+    }
     updateTag(userTags.activity(entry.userId));
-  } catch {
-    // Non-blocking audit write
+  } catch (err) {
+    console.error("[activity_logs] unexpected insert error:", err);
   }
 }
 

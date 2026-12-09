@@ -209,6 +209,11 @@ export async function getCachedActivityLogs(
     .order("created_at", { ascending: false })
     .limit(limit);
 
-  if (error || !data) return [];
+  if (error || !data) {
+    if (error) {
+      console.error("[activity_logs] read failed:", error.message);
+    }
+    return [];
+  }
   return data as ActivityLogRecord[];
 }
