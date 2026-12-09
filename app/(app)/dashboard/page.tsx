@@ -7,6 +7,7 @@ import {
   getCachedShellData,
 } from "@/lib/data/finance-cache";
 import { getRequestNow } from "@/lib/data/request-time";
+import { DashboardSplitCard } from "@/components/features/dashboard/dashboard-split-card";
 import { IncomeVsExpenseCard } from "@/components/features/dashboard/income-vs-expense-card";
 import { MonthAtAGlanceCard } from "@/components/features/dashboard/month-at-a-glance-card";
 import { RecentTransactionsPanel } from "@/components/features/dashboard/recent-transactions-panel";
@@ -66,6 +67,13 @@ async function DashboardOverview() {
       <MonthAtAGlanceCard
         monthName={metrics.monthName}
         metrics={metrics.atAGlance}
+      />
+
+      <DashboardSplitCard
+        transactions={windowTransactions}
+        categories={categories}
+        todayIso={todayIso}
+        monthName={metrics.monthName}
       />
 
       <SpendVelocityCard

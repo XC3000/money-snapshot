@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Loader2,
   LogOut,
+  Percent,
   PiggyBank,
   Plus,
   UserRound,
@@ -31,6 +32,7 @@ import {
   QuickAddProvider,
   useQuickAdd,
 } from "@/components/features/transactions/quick-add-provider";
+import { BudgetSplitProvider } from "@/components/features/budget-split/budget-split-provider";
 import { GlobalChangeCategoryDialog } from "@/components/features/transactions/change-category-dialog";
 import { GlobalDeleteTransactionDialog } from "@/components/features/transactions/delete-transaction-dialog";
 import { QuickExpenseModal } from "@/components/features/transactions/quick-expense/quick-expense-modal";
@@ -51,6 +53,12 @@ const nav = [
     icon: ArrowLeftRight,
   },
   { href: "/budgets", label: "Budgets", short: "Budgets", icon: PiggyBank },
+  {
+    href: "/split",
+    label: "50/30/20 Split",
+    short: "50/30/20",
+    icon: Percent,
+  },
   { href: "/accounts", label: "Accounts", short: "Accounts", icon: Wallet },
   { href: "/import", label: "SMS import", short: "Import", icon: ClipboardPaste },
   { href: "/activity", label: "Audit log", short: "Audit", icon: History },
@@ -103,14 +111,16 @@ export function AppNavigationShell({
         initialAccounts={initialAccounts}
         initialCategories={initialCategories}
       >
-        <ShellInner userEmail={userEmail} displayName={displayName}>
-          {children}
-        </ShellInner>
-        <GlobalTransactionSheet />
-        <QuickExpenseModal />
-        <GlobalDeleteTransactionDialog />
-        <GlobalChangeCategoryDialog />
-        <BackgroundRefresh />
+        <BudgetSplitProvider>
+          <ShellInner userEmail={userEmail} displayName={displayName}>
+            {children}
+          </ShellInner>
+          <GlobalTransactionSheet />
+          <QuickExpenseModal />
+          <GlobalDeleteTransactionDialog />
+          <GlobalChangeCategoryDialog />
+          <BackgroundRefresh />
+        </BudgetSplitProvider>
       </QuickAddProvider>
     </MotionConfig>
   );
@@ -416,6 +426,15 @@ function UserMenuPopover({
 
         <div className="h-px bg-border" />
 
+        <Link
+          href="/split"
+          prefetch={true}
+          onClick={() => setOpen(false)}
+          className="press flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Percent className="size-4 text-primary" aria-hidden="true" />
+          50/30/20 Split
+        </Link>
         <Link
           href="/import"
           prefetch={true}

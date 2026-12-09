@@ -29,6 +29,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { CategoryCombobox } from "./category-combobox";
 import { useQuickAdd } from "./quick-add-provider";
+import { SPLIT_BUCKET_META } from "@/lib/analytics/budget-split";
+import { useBudgetSplit } from "@/components/features/budget-split/budget-split-provider";
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
@@ -71,6 +73,7 @@ function TransactionForm({
     pushOptimisticActivity,
     resolveOptimisticActivity,
   } = useQuickAdd();
+  const { getCategoryBucket } = useBudgetSplit();
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => !a.archived || a.id === editing?.account_id),
@@ -452,7 +455,29 @@ function TransactionForm({
           ) : null
         ) : (
           <div className="flex flex-col gap-2">
-            <Label htmlFor="tx-category">Category</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="tx-category">Category</Label>
+              {kind === "expense" && !trimmedCustom ? (
+                (() => {
+                  const selectedCat = kindCategories.find(
+                    (c) => c.id === effectiveCategoryId,
+                  );
+                  if (!selectedCat) return null;
+                  const bucket = getCategoryBucket(selectedCat);
+                  const meta = SPLIT_BUCKET_META[bucket];
+                  return (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      <span
+                        className="size-2 rounded-full"
+                        style={{ background: meta.cssVar }}
+                        aria-hidden="true"
+                      />
+                      {meta.label}
+                    </span>
+                  );
+                })()
+              ) : null}
+            </div>
             <CategoryCombobox
               id="tx-category"
               kind={kind === "income" ? "income" : "expense"}

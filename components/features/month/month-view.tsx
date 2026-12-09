@@ -20,6 +20,7 @@ import { DailySpendingCalendar } from "./daily-spending-calendar";
 import { SelectedDayPanel, SelectedDaySheet } from "./selected-day-panel";
 import { TopDriversCard } from "./top-drivers-card";
 import { WhereItWentCard } from "./where-it-went-card";
+import { BudgetSplitSection } from "@/components/features/budget-split/budget-split-section";
 
 export function MonthView({
   initialTransactions,
@@ -270,6 +271,14 @@ function MonthViewContent({
             />
           </div>
         </div>
+
+        <BudgetSplitSection
+          transactions={transactions}
+          categories={effectiveCategories}
+          monthContext={monthContext}
+          todayIso={todayIso}
+          mode="month"
+        />
 
         <WhereItWentCard
           totalSpent={metrics.summary.spent}

@@ -24,10 +24,16 @@ import {
   updateProfileNameAction,
 } from "@/lib/actions/profile";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
+import {
+  resolveDefaultSplitBucket,
+  SPLIT_BUCKET_META,
+  SPLIT_BUCKET_ORDER,
+} from "@/lib/analytics/budget-split";
 import { createClient } from "@/lib/supabase/client";
 import type { CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import {
   Dialog,
   DialogContent,
@@ -41,6 +47,7 @@ import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
 import { applyThemeWithTransition } from "@/components/ui/theme-toggle";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
+import { useBudgetSplit } from "@/components/features/budget-split/budget-split-provider";
 import {
   CategoryFormDialog,
   type CategoryFormPayload,
@@ -63,6 +70,7 @@ export function ProfilePhase1Panel({
   const { theme, setTheme } = useTheme();
   const { addCategoryLocal, updateCategoryLocal, removeCategoryLocal } =
     useQuickAdd();
+  const { getCategoryBucket, setCategoryBucket } = useBudgetSplit();
 
   const [mounted, setMounted] = useState(false);
   const [savedName, setSavedName] = useState(displayName ?? "");
@@ -395,6 +403,77 @@ export function ProfilePhase1Panel({
             onRequestDelete={handleRequestDeleteCategory}
           />
         </div>
+
+        {expenseCategories.length > 0 ? (
+          <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
+            <div className="flex flex-col gap-0.5">
+              <h3 className="text-xs font-medium text-muted-foreground">
+                50/30/20 split buckets (expense categories)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Assign each expense category to Needs, Wants, or Savings to
+                update your 50/30/20 bars and monthly totals in real time.
+              </p>
+            </div>
+            <ul className="grid gap-2.5 md:grid-cols-2">
+              {expenseCategories.map((cat, idx) => {
+                const currentBucket = getCategoryBucket(cat);
+                const { fellBackToWants } = resolveDefaultSplitBucket(cat);
+                const dotColor = resolveCategoryColor(cat.color, cat.icon, idx);
+                const Icon = getCategoryIcon(cat.icon);
+
+                return (
+                  <li
+                    key={cat.id}
+                    className="flex flex-col gap-2 rounded-2xl border border-border bg-muted/25 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-foreground">
+                        <span
+                          className="flex size-6 shrink-0 items-center justify-center rounded-lg"
+                          style={{
+                            background: `color-mix(in oklch, ${dotColor} 18%, transparent)`,
+                            color: dotColor,
+                          }}
+                          aria-hidden="true"
+                        >
+                          <Icon className="size-3.5" />
+                        </span>
+                        <span className="truncate">{cat.name}</span>
+                      </span>
+                      {fellBackToWants ? (
+                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                          Defaulted to Wants
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SPLIT_BUCKET_ORDER.map((bucket) => {
+                        const meta = SPLIT_BUCKET_META[bucket];
+                        const isSelected = currentBucket === bucket;
+                        return (
+                          <Chip
+                            key={bucket}
+                            selected={isSelected}
+                            onClick={() => setCategoryBucket(cat.id, bucket)}
+                            className="px-2.5 py-1 text-[11px]"
+                          >
+                            <span
+                              className="size-1.5 rounded-full"
+                              style={{ background: meta.cssVar }}
+                              aria-hidden="true"
+                            />
+                            {meta.label}
+                          </Chip>
+                        );
+                      })}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
       </Panel>
 
       {/* Create category modal */}

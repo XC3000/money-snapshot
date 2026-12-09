@@ -40,6 +40,9 @@
   --color-chart-6: var(--chart-6);
   --color-chart-7: var(--chart-7);
   --color-chart-8: var(--chart-8);
+  --color-split-needs: var(--split-needs);
+  --color-split-wants: var(--split-wants);
+  --color-split-savings: var(--split-savings);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -105,6 +108,10 @@
   --cat-15: oklch(0.66 0.13 120);
   --cat-16: oklch(0.74 0.13 95);
 
+  --split-needs: oklch(0.56 0.18 277);
+  --split-wants: oklch(0.72 0.14 72);
+  --split-savings: oklch(0.53 0.14 155);
+
   --radius: 0.75rem;
   --sidebar: oklch(0.975 0.003 275);
   --sidebar-foreground: oklch(0.2 0.015 275);
@@ -159,6 +166,10 @@
   --cat-14: oklch(0.76 0.1 232);
   --cat-15: oklch(0.78 0.12 120);
   --cat-16: oklch(0.82 0.12 95);
+
+  --split-needs: oklch(0.72 0.16 280);
+  --split-wants: oklch(0.8 0.13 75);
+  --split-savings: oklch(0.76 0.16 155);
 
   --sidebar: oklch(0.165 0.007 275);
   --sidebar-foreground: oklch(0.96 0.005 275);
