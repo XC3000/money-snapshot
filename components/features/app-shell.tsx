@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   CalendarDays,
   ChevronsUpDown,
+  ClipboardPaste,
   History,
   LayoutGrid,
   Loader2,
@@ -51,6 +52,7 @@ const nav = [
   },
   { href: "/budgets", label: "Budgets", short: "Budgets", icon: PiggyBank },
   { href: "/accounts", label: "Accounts", short: "Accounts", icon: Wallet },
+  { href: "/import", label: "SMS import", short: "Import", icon: ClipboardPaste },
   { href: "/activity", label: "Audit log", short: "Audit", icon: History },
   { href: "/profile", label: "Profile", short: "Profile", icon: UserRound },
 ];
@@ -414,6 +416,15 @@ function UserMenuPopover({
 
         <div className="h-px bg-border" />
 
+        <Link
+          href="/import"
+          prefetch={true}
+          onClick={() => setOpen(false)}
+          className="press flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <ClipboardPaste className="size-4 text-muted-foreground" aria-hidden="true" />
+          SMS import
+        </Link>
         <Link
           href="/activity"
           prefetch={true}

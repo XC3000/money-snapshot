@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
   History,
   Loader2,
   Plus,
@@ -300,6 +301,18 @@ export function TransactionsView({
         title="Transactions"
         action={
           <div className="flex items-center gap-2">
+            <Link
+              href="/import"
+              prefetch={true}
+              className="press inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted sm:text-sm"
+            >
+              <ClipboardPaste
+                className="size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">SMS import</span>
+              <span className="sm:hidden">Import</span>
+            </Link>
             <Link
               href={`/month?month=${monthContext.monthKey}`}
               prefetch={true}

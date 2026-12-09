@@ -62,9 +62,44 @@ function isBypassRequest(request, url) {
   return false;
 }
 
+// PWA share target (manifest `share_target`, method POST). The shared bank SMS
+// is handed to the /import page through Cache Storage instead of the URL, so
+// it never lands in browser history, server logs or login redirects.
+const SHARE_CACHE = "paisa-share-target";
+const SHARE_KEY = "/__share/latest";
+
+async function handleShareTarget(request) {
+  try {
+    const form = await request.formData();
+    const text = ["title", "text", "url"]
+      .map((field) => form.get(field))
+      .filter((value) => typeof value === "string" && value.trim())
+      .join("\n");
+    const cache = await caches.open(SHARE_CACHE);
+    await cache.put(
+      SHARE_KEY,
+      new Response(text, {
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      }),
+    );
+  } catch {
+    // Fall through: the import page simply opens empty.
+  }
+  return Response.redirect("/import?shared=1", 303);
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
+
+  if (
+    request.method === "POST" &&
+    url.origin === self.location.origin &&
+    url.pathname === "/import"
+  ) {
+    event.respondWith(handleShareTarget(request));
+    return;
+  }
 
   if (isBypassRequest(request, url)) {
     return;
