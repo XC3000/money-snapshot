@@ -43,7 +43,7 @@ export function EmptyState({
       <button
         type="button"
         onClick={onAction}
-        className="press mt-1 inline-flex h-10 items-center justify-center rounded-xl bg-gold px-4 text-sm font-semibold text-gold-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="press mt-1 inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         {ctaLabel}
       </button>

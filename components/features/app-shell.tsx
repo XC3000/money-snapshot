@@ -182,13 +182,13 @@ function ShellInner({
           <button
             type="button"
             onClick={() => openNew()}
-            className="press flex items-center justify-between rounded-xl bg-gold px-4 py-3 text-sm font-semibold text-gold-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="press flex items-center justify-between rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm hover:brightness-105 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             <span className="flex items-center gap-2">
               <Plus className="size-4" aria-hidden="true" />
               Add transaction
             </span>
-            <kbd className="rounded-md bg-gold-foreground/10 px-1.5 py-0.5 font-sans text-xs">
+            <kbd className="rounded-md bg-primary-foreground/15 px-1.5 py-0.5 font-sans text-xs">
               N
             </kbd>
           </button>
@@ -281,7 +281,7 @@ function ShellInner({
         type="button"
         onClick={() => openNew()}
         aria-label="Add transaction"
-        className="press fixed right-5 bottom-24 z-40 flex size-14 items-center justify-center rounded-2xl bg-gold text-gold-foreground shadow-lg shadow-gold/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
+        className="press fixed right-5 bottom-24 z-40 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
       >
         <Plus className="size-6" aria-hidden="true" />
       </button>

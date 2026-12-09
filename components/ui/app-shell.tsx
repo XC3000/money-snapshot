@@ -116,7 +116,7 @@ export function AppShell({
               type="button"
               onClick={onAddClick}
               aria-label="Add transaction"
-              className="press -mt-5 flex size-14 items-center justify-center rounded-2xl bg-gold text-gold-foreground shadow-lg shadow-gold/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="press -mt-5 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <Plus className="size-6" aria-hidden="true" />
             </button>

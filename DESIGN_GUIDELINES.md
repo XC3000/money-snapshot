@@ -8,13 +8,20 @@ This project uses the **Paisa** theme, layout, colour palette, and typography ad
 
 All colours use `oklch` CSS variables defined in `:root` (Light) and `.dark` (Dark) with `@custom-variant dark (&:where(.dark, .dark *));`. **Never hard-code hex values in components.**
 
+Palette: **Ink + Indigo** — near-neutral cool greys (hue ~275, chroma ≤ 0.006) with a single indigo brand colour.
+
 - **Light (`:root`)**:
-  - Background `oklch(0.975 0.008 155)`, Card `oklch(0.995 0.003 155)`, Foreground `oklch(0.22 0.025 195)`
-  - Primary emerald `oklch(0.44 0.095 168)`, Gold `oklch(0.8 0.15 80)`, Income `oklch(0.5 0.11 165)`, Expense `oklch(0.6 0.19 30)`
+  - Background `oklch(0.985 0.003 275)`, Card `oklch(1 0 0)`, Foreground `oklch(0.2 0.015 275)`
+  - Primary indigo `oklch(0.51 0.22 277)`, Income `oklch(0.53 0.14 155)`, Expense `oklch(0.58 0.21 25)`, Gold `oklch(0.78 0.14 78)`
 - **Dark (`.dark`)**:
-  - Background `oklch(0.17 0.014 205)`, Card `oklch(0.21 0.016 205)`, Foreground `oklch(0.95 0.01 155)`
-  - Primary emerald `oklch(0.76 0.13 165)`, Gold `oklch(0.82 0.15 82)`, Income `oklch(0.78 0.13 165)`, Expense `oklch(0.72 0.16 32)`
-- **Chart palette**: `--chart-1` through `--chart-8` + `--sidebar*` tokens.
+  - Background `oklch(0.145 0.006 275)`, Card `oklch(0.185 0.007 275)`, Foreground `oklch(0.96 0.005 275)`
+  - Primary indigo `oklch(0.7 0.17 280)`, Income `oklch(0.76 0.16 155)`, Expense `oklch(0.7 0.18 25)`, Gold `oklch(0.82 0.13 80)`
+- **Rules**:
+  - **Primary is the only call-to-action colour.** `Button variant="gold"` is kept as the name of the brand CTA variant and renders `bg-primary`.
+  - Gold is a *highlight* only (savings, new-row flash, tips) — never a button.
+  - Income / expense colours are semantic only — not decoration.
+  - Every text/background pair must meet WCAG AA (4.5:1) in both themes.
+- **Chart / category palette**: `--chart-1..8` + `--cat-9..16` share one lightness (~0.62 light / ~0.75 dark) and capped chroma (≤ 0.17) with evenly spaced hues; `--chart-1` is the brand indigo, `--chart-4` (transfers / accounts) is cyan. Plus `--sidebar*` tokens.
 
 ---
 
@@ -30,8 +37,8 @@ Loaded via `next/font/google` in [layout.tsx](file:///Users/richard/Documents/co
 
 ## 3. Layout & Shell
 
-- **Desktop (`>=1024px`)**: Sticky `w-64` left sidebar (`bg-sidebar border-r border-sidebar-border`) with ₹ Paisa logo, circular `ThemeToggle`, gold `+ Add transaction` CTA (`N` shortcut), 6 nav items (`Dashboard`, `Month view`, `Transactions`, `Budgets`, `Accounts`, `Profile`), and bottom user card.
-- **Mobile (`<1024px`)**: Sticky top header (`Logo`, `ThemeToggle`, profile avatar), floating gold `+` FAB (`bottom-24 right-5`), and 5-tab bottom bar (`bg-card/95 backdrop-blur`).
+- **Desktop (`>=1024px`)**: Sticky `w-64` left sidebar (`bg-sidebar border-r border-sidebar-border`) with ₹ Paisa logo, circular `ThemeToggle`, indigo `+ Add transaction` CTA (`N` shortcut), 6 nav items (`Dashboard`, `Month view`, `Transactions`, `Budgets`, `Accounts`, `Profile`), and bottom user card.
+- **Mobile (`<1024px`)**: Sticky top header (`Logo`, `ThemeToggle`, profile avatar), floating indigo `+` FAB (`bottom-24 right-5`), and 5-tab bottom bar (`bg-card/95 backdrop-blur`).
 - **Auth (`app/(auth)/layout.tsx`)**: Desktop 2-column split with left form column and right full-bleed `bg-primary` panel featuring `/images/auth-still-life.png` and frosted quote card.
 
 ---

@@ -338,11 +338,11 @@ export function TransactionsView({
             <button
               type="button"
               onClick={() => openNew()}
-              className="press hidden h-9 items-center gap-2 rounded-full bg-gold px-4 text-sm font-semibold text-gold-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex"
+              className="press hidden h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:inline-flex"
             >
               <Plus className="size-4" aria-hidden="true" />
               Add
-              <kbd className="rounded bg-gold-foreground/10 px-1.5 text-xs">
+              <kbd className="rounded bg-primary-foreground/15 px-1.5 text-xs">
                 N
               </kbd>
             </button>

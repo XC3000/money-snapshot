@@ -19,11 +19,12 @@ export function NavPendingIndicator({
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none rounded-full bg-gold transition-opacity duration-150 motion-safe:animate-pulse",
+        "pointer-events-none rounded-full bg-primary transition-opacity duration-150",
         variant === "sidebar"
           ? "ml-auto size-1.5"
           : "absolute top-1 left-1/2 h-0.5 w-6 -translate-x-1/2",
-        pending ? "opacity-100 delay-100" : "opacity-0",
+        // animate-pulse animates opacity, so only apply it while pending.
+        pending ? "opacity-100 delay-100 motion-safe:animate-pulse" : "opacity-0",
       )}
     />
   );
