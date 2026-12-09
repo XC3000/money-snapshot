@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { OfflineBanner } from "@/components/ui/offline-banner";
+import { LockGuard } from "@/components/features/app-lock/lock-guard";
+import { clearAppLockOnSignOutAction } from "@/lib/actions/app-lock";
 import {
   Popover,
   PopoverContent,
@@ -96,6 +98,7 @@ interface AppNavigationShellProps {
   displayName?: string | null;
   initialAccounts?: AccountRecord[];
   initialCategories?: CategoryRecord[];
+  appLock?: { enabled: boolean; relockSeconds: number };
 }
 
 export function AppNavigationShell({
@@ -104,6 +107,7 @@ export function AppNavigationShell({
   displayName,
   initialAccounts = [],
   initialCategories = [],
+  appLock,
 }: AppNavigationShellProps) {
   return (
     <MotionConfig reducedMotion="user">
@@ -120,6 +124,10 @@ export function AppNavigationShell({
           <GlobalDeleteTransactionDialog />
           <GlobalChangeCategoryDialog />
           <BackgroundRefresh />
+          <LockGuard
+            enabled={appLock?.enabled ?? false}
+            relockSeconds={appLock?.relockSeconds ?? 60}
+          />
         </BudgetSplitProvider>
       </QuickAddProvider>
     </MotionConfig>
@@ -363,6 +371,7 @@ function UserMenuPopover({
         toast.error(error.message);
         return;
       }
+      await clearAppLockOnSignOutAction().catch(() => {});
       setOpen(false);
       toast.success("Signed out");
       router.push("/login");

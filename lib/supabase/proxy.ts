@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { enforceAppLock } from "../app-lock/enforce";
 import { hasEnvVars } from "../utils";
 
 const AUTH_PAGES = new Set([
@@ -90,6 +91,21 @@ export async function updateSession(request: NextRequest) {
     dashboardUrl.pathname = "/dashboard";
     dashboardUrl.search = "";
     return NextResponse.redirect(dashboardUrl);
+  }
+
+  if (hasUser && claimsData?.claims) {
+    // App lock: blocks pages, RSC payloads, prefetches and server actions
+    // until this device unlocks with the PIN or a passkey.
+    return enforceAppLock({
+      request,
+      supabase,
+      claims: claimsData.claims as {
+        sub: string;
+        session_id?: unknown;
+        amr?: unknown;
+      },
+      response: supabaseResponse,
+    });
   }
 
   return supabaseResponse;
