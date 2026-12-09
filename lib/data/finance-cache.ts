@@ -2,6 +2,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
 import type {
   AccountRecord,
+  ActivityLogRecord,
   CategoryRecord,
   TransactionRecord,
 } from "@/lib/types/finance";
@@ -188,4 +189,26 @@ export async function getCachedCategoryUsage(
     }
   }
   return usage;
+}
+
+/** Cached read-only audit/activity log timeline for the authenticated user. */
+export async function getCachedActivityLogs(
+  userId: string,
+  accessToken: string,
+  limit = 150,
+): Promise<ActivityLogRecord[]> {
+  "use cache";
+  cacheLife({ stale: 60, revalidate: 15, expire: 3600 });
+  cacheTag(userTags.activity(userId));
+
+  const supabase = createCachedSupabaseClient(accessToken);
+  const { data, error } = await supabase
+    .from("activity_logs")
+    .select("id, action, entity_type, entity_id, status, summary, details, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error || !data) return [];
+  return data as ActivityLogRecord[];
 }

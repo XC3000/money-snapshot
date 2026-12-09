@@ -40,3 +40,22 @@ export interface TransactionRecord {
   transfer_account_id: string | null;
   created_at: string;
 }
+
+export type ActivityEntityType =
+  | "transaction"
+  | "category"
+  | "account"
+  | "profile";
+
+export type ActivityLogStatus = "succeeded" | "failed" | "pending";
+
+export interface ActivityLogRecord {
+  id: string;
+  action: string;
+  entity_type: ActivityEntityType;
+  entity_id: string | null;
+  status: ActivityLogStatus;
+  summary: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}

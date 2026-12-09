@@ -10,7 +10,10 @@ import {
   DailyLedgerCards,
   groupTransactionsByDay,
 } from "@/components/features/transactions/daily-ledger-cards";
-import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
+import {
+  applyOptimisticTransactionEvent,
+  useQuickAdd,
+} from "@/components/features/transactions/quick-add-provider";
 
 const MAX_RECENT_ITEMS = 8;
 
@@ -41,33 +44,12 @@ export function RecentTransactionsPanel({
 
   useEffect(() => {
     return subscribeTransactionEvents((event) => {
-      if (event.type === "upsert_optimistic") {
-        setItems((prev) => {
-          const exists = prev.some((t) => t.id === event.transaction.id);
-          if (exists) {
-            return sortRecent(
-              prev.map((t) =>
-                t.id === event.transaction.id ? event.transaction : t,
-              ),
-            );
-          }
-          return sortRecent([event.transaction, ...prev]);
-        });
-      } else if (event.type === "commit") {
+      if (event.type === "commit") {
         setRecentCommitId(event.transaction.id);
-        setItems((prev) => {
-          const withoutTemp = prev.filter(
-            (t) => t.id !== event.tempId && t.id !== event.transaction.id,
-          );
-          return sortRecent([event.transaction, ...withoutTemp]);
-        });
-      } else if (event.type === "rollback") {
-        setItems((prev) => prev.filter((t) => t.id !== event.tempId));
-      } else if (event.type === "delete") {
-        setItems((prev) => prev.filter((t) => t.id !== event.transaction.id));
-      } else if (event.type === "restore") {
-        setItems((prev) => sortRecent([event.transaction, ...prev]));
       }
+      setItems((prev) =>
+        sortRecent(applyOptimisticTransactionEvent(prev, event)),
+      );
     });
   }, [subscribeTransactionEvents]);
 

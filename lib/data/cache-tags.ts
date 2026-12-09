@@ -5,4 +5,5 @@ export const userTags = {
   categories: (userId: string) => `categories-${userId}`,
   transactions: (userId: string) => `tx-${userId}`,
   budgets: (userId: string) => `budgets-${userId}`,
+  activity: (userId: string) => `activity-${userId}`,
 } as const;

@@ -69,6 +69,7 @@ export function TransactionListRow({
     "en-IN",
     { day: "numeric", month: "short" },
   );
+  const isSyncing = tx.id.startsWith("temp-");
   const subtitle = showDate ? `${dateLabel} · ${accountText}` : accountText;
 
   function handleDelete() {
@@ -96,8 +97,15 @@ export function TransactionListRow({
   const titleAndAmount = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium text-foreground">
-          {title}
+        <span className="flex items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">
+            {title}
+          </span>
+          {isSyncing ? (
+            <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+              Syncing
+            </span>
+          ) : null}
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {subtitle}
@@ -155,23 +163,30 @@ export function TransactionListRow({
       {tx.kind === "transfer" ? (
         <button
           type="button"
+          disabled={isSyncing}
           onClick={() => openEdit(tx)}
-          className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:gap-3"
+          className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-75 sm:gap-3"
         >
           <span className="w-24 shrink-0 sm:w-32 md:w-36">{categoryChip}</span>
           {titleAndAmount}
         </button>
       ) : (
         <>
-          <Popover open={tagPopoverOpen} onOpenChange={setTagPopoverOpen}>
+          <Popover
+            open={!isSyncing && tagPopoverOpen}
+            onOpenChange={(next) => {
+              if (!isSyncing) setTagPopoverOpen(next);
+            }}
+          >
             <PopoverTrigger
               render={
                 <button
                   type="button"
+                  disabled={isSyncing}
                   data-keep-sheet-open="true"
                   title="Change category tag"
                   aria-label={`Change category tag for ${title} (${categoryLabel})`}
-                  className="press flex w-24 shrink-0 items-center rounded-xl px-2 py-2 text-left transition-colors hover:bg-muted/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:w-32 md:w-36"
+                  className="press flex w-24 shrink-0 items-center rounded-xl px-2 py-2 text-left transition-colors hover:bg-muted/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-75 sm:w-32 md:w-36"
                 />
               }
             >
@@ -194,8 +209,9 @@ export function TransactionListRow({
 
           <button
             type="button"
+            disabled={isSyncing}
             onClick={() => openEdit(tx)}
-            className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-75"
           >
             {titleAndAmount}
           </button>

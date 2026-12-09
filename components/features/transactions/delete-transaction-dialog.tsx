@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowLeftRight, Loader2, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { logFailedMutationAction } from "@/lib/actions/activity";
 import {
   deleteTransactionAction,
   restoreTransactionAction,
@@ -32,49 +32,137 @@ export function GlobalDeleteTransactionDialog() {
     deleteRequest,
     clearDeleteTransaction,
     emitTransactionEvent,
+    pushOptimisticActivity,
+    resolveOptimisticActivity,
   } = useQuickAdd();
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const tx = deleteRequest?.transaction ?? null;
   const open = Boolean(tx);
 
-  async function handleConfirmDelete() {
-    if (!deleteRequest || isDeleting) return;
+  function handleConfirmDelete() {
+    if (!deleteRequest) return;
     const { transaction: deletedTx, onConfirmed } = deleteRequest;
+    const activityKey = `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const kindWord =
+      deletedTx.kind === "income"
+        ? "income"
+        : deletedTx.kind === "transfer"
+          ? "transfer"
+          : "expense";
+    const summaryLabel = deletedTx.title ? ` · ${deletedTx.title}` : "";
 
-    setIsDeleting(true);
-    try {
-      const res = await deleteTransactionAction(deletedTx.id);
-      if (!res.ok) {
-        toast.error(res.error ?? "Could not delete transaction.");
-        return;
+    emitTransactionEvent({
+      type: "delete",
+      tempId: deletedTx.id,
+      transaction: deletedTx,
+    });
+    pushOptimisticActivity({
+      tempKey: activityKey,
+      action: "transaction.deleted",
+      entityType: "transaction",
+      entityId: deletedTx.id,
+      summary: `Deleted ${kindWord} ${formatINR(deletedTx.amount)}${summaryLabel}`,
+      details: {
+        amount: deletedTx.amount,
+        kind: deletedTx.kind,
+        occurred_on: deletedTx.occurred_on,
+        title: deletedTx.title,
+      },
+    });
+    clearDeleteTransaction();
+    onConfirmed?.();
+
+    const pendingDelete = (async () => {
+      try {
+        const res = await deleteTransactionAction(deletedTx.id);
+        if (!res.ok) {
+          emitTransactionEvent({
+            type: "restore",
+            tempId: deletedTx.id,
+            transaction: deletedTx,
+          });
+          const msg = res.error ?? "Could not delete transaction.";
+          resolveOptimisticActivity(activityKey, {
+            status: "failed",
+            errorMessage: msg,
+          });
+          toast.error(`${msg} Entry was restored.`);
+          return false;
+        }
+        emitTransactionEvent({
+          type: "commit",
+          tempId: deletedTx.id,
+          transaction: deletedTx,
+        });
+        resolveOptimisticActivity(activityKey, {
+          status: "succeeded",
+          entityId: deletedTx.id,
+        });
+        return true;
+      } catch {
+        emitTransactionEvent({
+          type: "restore",
+          tempId: deletedTx.id,
+          transaction: deletedTx,
+        });
+        const msg = "Something went wrong while deleting in the background.";
+        resolveOptimisticActivity(activityKey, {
+          status: "failed",
+          errorMessage: msg,
+        });
+        void logFailedMutationAction({
+          entityType: "transaction",
+          entityId: deletedTx.id,
+          summary: `Failed to delete ${kindWord} ${formatINR(deletedTx.amount)}${summaryLabel}`,
+          errorMessage: msg,
+          details: { amount: deletedTx.amount, occurred_on: deletedTx.occurred_on },
+        });
+        toast.error(`${msg} Entry was restored.`);
+        return false;
       }
+    })();
 
-      emitTransactionEvent({ type: "delete", transaction: deletedTx });
-      clearDeleteTransaction();
-      onConfirmed?.();
-
-      toast("Transaction deleted", {
-        duration: 5000,
-        action: {
-          label: "Undo",
-          onClick: async () => {
+    toast("Transaction deleted", {
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          void (async () => {
+            const didDelete = await pendingDelete;
+            if (!didDelete) return;
+            emitTransactionEvent({ type: "restore", transaction: deletedTx });
+            const restoreKey = `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            pushOptimisticActivity({
+              tempKey: restoreKey,
+              action: "transaction.restored",
+              entityType: "transaction",
+              entityId: deletedTx.id,
+              summary: `Restored ${kindWord} ${formatINR(deletedTx.amount)}${summaryLabel}`,
+            });
             const restored = await restoreTransactionAction(deletedTx);
             if (restored.ok && restored.transaction) {
               emitTransactionEvent({
                 type: "restore",
                 transaction: restored.transaction,
               });
+              resolveOptimisticActivity(restoreKey, {
+                status: "succeeded",
+                entityId: restored.transaction.id,
+              });
               toast.success("Transaction restored");
             } else {
-              toast.error(restored.error ?? "Could not restore transaction.");
+              emitTransactionEvent({ type: "delete", transaction: deletedTx });
+              const msg = restored.error ?? "Could not restore transaction.";
+              resolveOptimisticActivity(restoreKey, {
+                status: "failed",
+                errorMessage: msg,
+              });
+              toast.error(msg);
             }
-          },
+          })();
         },
-      });
-    } finally {
-      setIsDeleting(false);
-    }
+      },
+    });
   }
 
   if (!tx) {
@@ -122,7 +210,7 @@ export function GlobalDeleteTransactionDialog() {
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && !isDeleting) {
+        if (!nextOpen) {
           clearDeleteTransaction();
         }
       }}
@@ -188,7 +276,6 @@ export function GlobalDeleteTransactionDialog() {
             <Button
               type="button"
               variant="outline"
-              disabled={isDeleting}
               onClick={clearDeleteTransaction}
             >
               Cancel
@@ -196,15 +283,10 @@ export function GlobalDeleteTransactionDialog() {
             <Button
               type="button"
               variant="destructive"
-              disabled={isDeleting}
               onClick={handleConfirmDelete}
               className="gap-1.5"
             >
-              {isDeleting ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Trash2 className="size-4" aria-hidden="true" />
-              )}
+              <Trash2 className="size-4" aria-hidden="true" />
               Delete entry
             </Button>
           </div>

@@ -1,6 +1,7 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { recordActivityLog } from "@/lib/data/activity-log";
 import { userTags } from "@/lib/data/cache-tags";
 import { createClient } from "@/lib/supabase/server";
 import type { AccountRecord } from "@/lib/types/finance";
@@ -52,7 +53,17 @@ export async function saveAccountAction(
       .single();
 
     if (error || !data) {
-      return { ok: false, error: error?.message ?? "Could not update account." };
+      const errMsg = error?.message ?? "Could not update account.";
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "account",
+        entityId: parsed.data.id,
+        status: "failed",
+        summary: `Failed to update account ${parsed.data.name}`,
+        details: { error: errMsg, type: parsed.data.type },
+      });
+      return { ok: false, error: errMsg };
     }
 
     const { data: balRow } = await supabase
@@ -60,6 +71,16 @@ export async function saveAccountAction(
       .select("current_balance")
       .eq("id", data.id)
       .maybeSingle();
+
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "account.updated",
+      entityType: "account",
+      entityId: data.id,
+      status: "succeeded",
+      summary: `Updated account ${data.name}`,
+      details: { type: data.type, opening_balance: Number(data.opening_balance) },
+    });
 
     updateTag(userTags.accounts(user.id));
     updateTag(userTags.shell(user.id));
@@ -84,8 +105,27 @@ export async function saveAccountAction(
     .single();
 
   if (error || !data) {
-    return { ok: false, error: error?.message ?? "Could not create account." };
+    const errMsg = error?.message ?? "Could not create account.";
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "account",
+      status: "failed",
+      summary: `Failed to create account ${parsed.data.name}`,
+      details: { error: errMsg, type: parsed.data.type },
+    });
+    return { ok: false, error: errMsg };
   }
+
+  await recordActivityLog(supabase, {
+    userId: user.id,
+    action: "account.created",
+    entityType: "account",
+    entityId: data.id,
+    status: "succeeded",
+    summary: `Created account ${data.name}`,
+    details: { type: data.type, opening_balance: Number(data.opening_balance) },
+  });
 
   updateTag(userTags.accounts(user.id));
   updateTag(userTags.shell(user.id));
@@ -114,6 +154,13 @@ export async function toggleArchiveAccountAction(
     return { ok: false, error: "You must be signed in." };
   }
 
+  const { data: targetAcc } = await supabase
+    .from("accounts")
+    .select("name")
+    .eq("id", accountId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
   const { error } = await supabase
     .from("accounts")
     .update({ archived })
@@ -121,8 +168,26 @@ export async function toggleArchiveAccountAction(
     .eq("user_id", user.id);
 
   if (error) {
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "account",
+      entityId: accountId,
+      status: "failed",
+      summary: `Failed to ${archived ? "archive" : "restore"} account ${targetAcc?.name ?? ""}`.trim(),
+      details: { error: error.message },
+    });
     return { ok: false, error: error.message };
   }
+
+  await recordActivityLog(supabase, {
+    userId: user.id,
+    action: archived ? "account.archived" : "account.restored",
+    entityType: "account",
+    entityId: accountId,
+    status: "succeeded",
+    summary: `${archived ? "Archived" : "Restored"} account ${targetAcc?.name ?? ""}`.trim(),
+  });
 
   updateTag(userTags.accounts(user.id));
   updateTag(userTags.shell(user.id));

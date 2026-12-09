@@ -6,10 +6,10 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  Loader2,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { logFailedMutationAction } from "@/lib/actions/activity";
 import { saveTransactionAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
 import type { TransactionKind, TransactionRecord } from "@/lib/types/finance";
@@ -68,6 +68,8 @@ function TransactionForm({
     addCategoryLocal,
     emitTransactionEvent,
     requestDeleteTransaction,
+    pushOptimisticActivity,
+    resolveOptimisticActivity,
   } = useQuickAdd();
 
   const activeAccounts = useMemo(
@@ -93,7 +95,6 @@ function TransactionForm({
   const [title, setTitle] = useState(editing?.title ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
 
   useEffect(() => {
     setOccurredOn((prev) => prev || todayISO());
@@ -185,6 +186,7 @@ function TransactionForm({
       return;
     }
 
+    const previousTransaction = editing ?? undefined;
     const tempId = editing?.id ?? `temp-${Date.now()}`;
     const optimisticTx: TransactionRecord = {
       id: tempId,
@@ -207,65 +209,103 @@ function TransactionForm({
       created_at: editing?.created_at ?? new Date().toISOString(),
     };
 
+    const kindLabel =
+      parsed.data.kind === "income"
+        ? "Income"
+        : parsed.data.kind === "transfer"
+          ? "Transfer"
+          : "Expense";
+    const summaryLabel = optimisticTx.title ? ` · ${optimisticTx.title}` : "";
+    const activityKey = `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
     emitTransactionEvent({
       type: "upsert_optimistic",
       tempId,
       transaction: optimisticTx,
+      previousTransaction,
+    });
+    pushOptimisticActivity({
+      tempKey: activityKey,
+      action: editing ? "transaction.updated" : "transaction.created",
+      entityType: "transaction",
+      entityId: editing?.id ?? null,
+      summary: `${editing ? "Updated" : "Added"} ${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
+      details: {
+        amount: optimisticTx.amount,
+        kind: optimisticTx.kind,
+        occurred_on: optimisticTx.occurred_on,
+        title: optimisticTx.title,
+      },
     });
 
-    setIsPending(true);
-    try {
-      const result = await saveTransactionAction(parsed.data);
-      if (!result.ok || !result.transaction) {
+    toast.success(
+      willCreateNewCategory
+        ? `${kindLabel} of ${formatINR(optimisticTx.amount)} added · Adding "${trimmedCustom}"`
+        : editing
+          ? "Transaction updated"
+          : `${kindLabel} of ${formatINR(optimisticTx.amount)} added`,
+    );
+
+    onDone();
+
+    void (async () => {
+      try {
+        const result = await saveTransactionAction(parsed.data);
+        if (!result.ok || !result.transaction) {
+          emitTransactionEvent({
+            type: "rollback",
+            tempId,
+            transaction: optimisticTx,
+            previousTransaction,
+          });
+          const msg = result.error ?? "Could not save transaction.";
+          resolveOptimisticActivity(activityKey, {
+            status: "failed",
+            errorMessage: msg,
+          });
+          toast.error(`${msg} Changes were reverted.`);
+          return;
+        }
+
+        if (result.createdCategory) {
+          addCategoryLocal(result.createdCategory);
+        }
+
+        emitTransactionEvent({
+          type: "commit",
+          tempId,
+          transaction: result.transaction,
+        });
+        resolveOptimisticActivity(activityKey, {
+          status: "succeeded",
+          entityId: result.transaction.id,
+        });
+      } catch {
         emitTransactionEvent({
           type: "rollback",
           tempId,
           transaction: optimisticTx,
+          previousTransaction,
         });
-        const msg = result.error ?? "Could not save transaction.";
-        setError(msg);
-        toast.error(msg);
-        return;
+        const msg = "Something went wrong while saving in the background.";
+        resolveOptimisticActivity(activityKey, {
+          status: "failed",
+          errorMessage: msg,
+        });
+        void logFailedMutationAction({
+          entityType: "transaction",
+          entityId: editing?.id ?? null,
+          summary: `Failed to ${editing ? "update" : "add"} ${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
+          errorMessage: msg,
+          details: {
+            amount: optimisticTx.amount,
+            kind: optimisticTx.kind,
+            occurred_on: optimisticTx.occurred_on,
+          },
+        });
+        toast.error(`${msg} Changes were reverted.`);
       }
-
-      if (result.createdCategory) {
-        addCategoryLocal(result.createdCategory);
-      }
-
-      emitTransactionEvent({
-        type: "commit",
-        tempId,
-        transaction: result.transaction,
-      });
-
-      const kindLabel =
-        result.transaction.kind === "income"
-          ? "Income"
-          : result.transaction.kind === "transfer"
-            ? "Transfer"
-            : "Expense";
-
-      toast.success(
-        result.createdCategory
-          ? `${kindLabel} of ${formatINR(result.transaction.amount)} added · Created "${result.createdCategory.name}"`
-          : editing
-            ? "Transaction updated"
-            : `${kindLabel} of ${formatINR(result.transaction.amount)} added`,
-      );
-
-      onDone();
-    } catch {
-      emitTransactionEvent({
-        type: "rollback",
-        tempId,
-        transaction: optimisticTx,
-      });
-      const msg = "Something went wrong while saving.";
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setIsPending(false);
-    }
+    })();
   }
 
   function handleDelete() {
@@ -472,7 +512,6 @@ function TransactionForm({
               type="button"
               variant="destructive"
               size="lg"
-              disabled={isPending}
               className="press h-10 w-full"
               onClick={handleDelete}
             >
@@ -488,7 +527,6 @@ function TransactionForm({
           type="button"
           variant="outline"
           size="lg"
-          disabled={isPending}
           className="press h-10"
           onClick={onDone}
         >
@@ -498,12 +536,9 @@ function TransactionForm({
           type="submit"
           variant="gold"
           size="lg"
-          disabled={isPending || activeAccounts.length === 0}
+          disabled={activeAccounts.length === 0}
           className="press h-10 flex-1"
         >
-          {isPending ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          ) : null}
           {editing ? "Save changes" : "Add transaction"}
         </Button>
       </div>

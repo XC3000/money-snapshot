@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import {
   Download,
+  History,
   Loader2,
   LogOut,
   Monitor,
@@ -331,6 +333,14 @@ export function ProfilePhase1Panel({
                 <Download className="size-4" aria-hidden="true" />
                 Export transactions (CSV)
               </Button>
+              <Link
+                href="/activity"
+                prefetch={true}
+                className="press inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <History className="size-4 text-muted-foreground" aria-hidden="true" />
+                Audit log
+              </Link>
               <Button
                 type="button"
                 variant="destructive"

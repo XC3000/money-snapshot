@@ -11,7 +11,10 @@ import { formatINR } from "@/lib/format/currency";
 import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
-import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
+import {
+  applyOptimisticTransactionEvent,
+  useQuickAdd,
+} from "@/components/features/transactions/quick-add-provider";
 import { DailySpendChartCard } from "./daily-spend-chart-card";
 import { DailySpendingCalendar } from "./daily-spending-calendar";
 import { SelectedDayPanel, SelectedDaySheet } from "./selected-day-panel";
@@ -130,32 +133,7 @@ function MonthViewContent({
 
   useEffect(() => {
     return subscribeTransactionEvents((event) => {
-      if (event.type === "upsert_optimistic") {
-        setTransactions((prev) => {
-          const exists = prev.some((t) => t.id === event.transaction.id);
-          if (exists) {
-            return prev.map((t) =>
-              t.id === event.transaction.id ? event.transaction : t,
-            );
-          }
-          return [event.transaction, ...prev];
-        });
-      } else if (event.type === "commit") {
-        setTransactions((prev) => {
-          const withoutTemp = prev.filter(
-            (t) => t.id !== event.tempId && t.id !== event.transaction.id,
-          );
-          return [event.transaction, ...withoutTemp];
-        });
-      } else if (event.type === "rollback") {
-        setTransactions((prev) => prev.filter((t) => t.id !== event.tempId));
-      } else if (event.type === "delete") {
-        setTransactions((prev) =>
-          prev.filter((t) => t.id !== event.transaction.id),
-        );
-      } else if (event.type === "restore") {
-        setTransactions((prev) => [event.transaction, ...prev]);
-      }
+      setTransactions((prev) => applyOptimisticTransactionEvent(prev, event));
     });
   }, [subscribeTransactionEvents]);
 

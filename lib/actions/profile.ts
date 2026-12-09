@@ -1,6 +1,7 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { recordActivityLog } from "@/lib/data/activity-log";
 import { userTags } from "@/lib/data/cache-tags";
 import { createClient } from "@/lib/supabase/server";
 import type { CategoryRecord } from "@/lib/types/finance";
@@ -51,8 +52,26 @@ export async function updateProfileNameAction(
     );
 
   if (error) {
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "profile",
+      entityId: user.id,
+      status: "failed",
+      summary: "Failed to update display name",
+      details: { error: error.message },
+    });
     return { ok: false, error: error.message };
   }
+
+  await recordActivityLog(supabase, {
+    userId: user.id,
+    action: "profile.updated",
+    entityType: "profile",
+    entityId: user.id,
+    status: "succeeded",
+    summary: `Updated display name to ${cleanName}`,
+  });
 
   invalidateCategoryAndProfile(user.id, false);
   return { ok: true, displayName: cleanName };
@@ -115,11 +134,30 @@ export async function createCategoryAction(
     .single();
 
   if (insertError || !inserted) {
+    const errMsg = insertError?.message ?? "Could not create category.";
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "category",
+      status: "failed",
+      summary: `Failed to create ${kind} category "${name}"`,
+      details: { error: errMsg, kind },
+    });
     return {
       ok: false,
-      error: insertError?.message ?? "Could not create category.",
+      error: errMsg,
     };
   }
+
+  await recordActivityLog(supabase, {
+    userId: user.id,
+    action: "category.created",
+    entityType: "category",
+    entityId: inserted.id,
+    status: "succeeded",
+    summary: `Added ${inserted.kind} category "${inserted.name}"`,
+    details: { kind: inserted.kind, icon: inserted.icon, color: inserted.color },
+  });
 
   invalidateCategoryAndProfile(user.id);
   return { ok: true, category: inserted };
@@ -219,11 +257,31 @@ export async function updateCategoryAction(
     .single();
 
   if (updateError || !updated) {
+    const errMsg = updateError?.message ?? "Could not update category.";
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "category",
+      entityId: id,
+      status: "failed",
+      summary: `Failed to update category "${name}"`,
+      details: { error: errMsg, kind: nextKind },
+    });
     return {
       ok: false,
-      error: updateError?.message ?? "Could not update category.",
+      error: errMsg,
     };
   }
+
+  await recordActivityLog(supabase, {
+    userId: user.id,
+    action: "category.updated",
+    entityType: "category",
+    entityId: updated.id,
+    status: "succeeded",
+    summary: `Updated category "${updated.name}" (${updated.kind})`,
+    details: { kind: updated.kind, icon: updated.icon, color: updated.color },
+  });
 
   invalidateCategoryAndProfile(user.id);
   return { ok: true, category: updated };
@@ -278,6 +336,13 @@ export async function deleteCategoryAction(
     };
   }
 
+  const { data: snapshot } = await supabase
+    .from("categories")
+    .select("name, kind")
+    .eq("id", categoryId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
   const { error } = await supabase
     .from("categories")
     .delete()
@@ -285,8 +350,30 @@ export async function deleteCategoryAction(
     .eq("user_id", user.id);
 
   if (error) {
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "category",
+      entityId: categoryId,
+      status: "failed",
+      summary: snapshot
+        ? `Failed to delete category "${snapshot.name}"`
+        : "Failed to delete category",
+      details: { error: error.message },
+    });
     return { ok: false, error: error.message };
   }
+
+  await recordActivityLog(supabase, {
+    userId: user.id,
+    action: "category.deleted",
+    entityType: "category",
+    entityId: categoryId,
+    status: "succeeded",
+    summary: snapshot
+      ? `Deleted ${snapshot.kind} category "${snapshot.name}"`
+      : "Deleted category",
+  });
 
   invalidateCategoryAndProfile(user.id);
   return { ok: true };

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, Check, Loader2, Sparkles, Tag } from "lucide-react";
+import { ArrowRight, Check, Sparkles, Tag } from "lucide-react";
 import { toast } from "sonner";
+import { logFailedMutationAction } from "@/lib/actions/activity";
 import { updateTransactionCategoryAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
@@ -29,50 +29,105 @@ export function GlobalChangeCategoryDialog() {
     clearCategoryChange,
     addCategoryLocal,
     emitTransactionEvent,
+    pushOptimisticActivity,
+    resolveOptimisticActivity,
   } = useQuickAdd();
-  const [isSaving, setIsSaving] = useState(false);
 
   const request = categoryChangeRequest;
   const open = Boolean(request);
 
-  async function handleConfirm() {
-    if (!request || isSaving) return;
+  function handleConfirm() {
+    if (!request) return;
     const { transaction, nextCategory, customCategoryName } = request;
+    const trimmedCustom = customCategoryName?.trim();
+    const targetName = nextCategory?.name ?? trimmedCustom ?? "category";
+    const activityKey = `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    setIsSaving(true);
-    try {
-      const res = await updateTransactionCategoryAction({
-        transactionId: transaction.id,
-        categoryId: nextCategory?.id ?? null,
-        customCategoryName: customCategoryName?.trim() || undefined,
-      });
+    const optimisticTx = nextCategory
+      ? { ...transaction, category_id: nextCategory.id }
+      : transaction;
 
-      if (!res.ok || !res.transaction) {
-        toast.error(res.error ?? "Could not update category tag.");
-        return;
+    emitTransactionEvent({
+      type: "upsert_optimistic",
+      tempId: transaction.id,
+      transaction: optimisticTx,
+      previousTransaction: transaction,
+    });
+    pushOptimisticActivity({
+      tempKey: activityKey,
+      action: "transaction.category_updated",
+      entityType: "transaction",
+      entityId: transaction.id,
+      summary: `Retagged ${formatINR(transaction.amount)}${transaction.title ? ` · ${transaction.title}` : ""} → ${targetName}`,
+      details: { amount: transaction.amount, target_category: targetName },
+    });
+
+    toast.success(
+      trimmedCustom
+        ? `Updating category to "${trimmedCustom}"`
+        : `Updated category to "${targetName}"`,
+    );
+
+    clearCategoryChange();
+
+    void (async () => {
+      try {
+        const res = await updateTransactionCategoryAction({
+          transactionId: transaction.id,
+          categoryId: nextCategory?.id ?? null,
+          customCategoryName: trimmedCustom || undefined,
+        });
+
+        if (!res.ok || !res.transaction) {
+          emitTransactionEvent({
+            type: "rollback",
+            tempId: transaction.id,
+            transaction: optimisticTx,
+            previousTransaction: transaction,
+          });
+          const msg = res.error ?? "Could not update category tag.";
+          resolveOptimisticActivity(activityKey, {
+            status: "failed",
+            errorMessage: msg,
+          });
+          toast.error(`${msg} Tag was reverted.`);
+          return;
+        }
+
+        if (res.createdCategory) {
+          addCategoryLocal(res.createdCategory);
+        }
+
+        emitTransactionEvent({
+          type: "commit",
+          tempId: transaction.id,
+          transaction: res.transaction,
+        });
+        resolveOptimisticActivity(activityKey, {
+          status: "succeeded",
+          entityId: res.transaction.id,
+        });
+      } catch {
+        emitTransactionEvent({
+          type: "rollback",
+          tempId: transaction.id,
+          transaction: optimisticTx,
+          previousTransaction: transaction,
+        });
+        const msg = "Something went wrong while updating tag in background.";
+        resolveOptimisticActivity(activityKey, {
+          status: "failed",
+          errorMessage: msg,
+        });
+        void logFailedMutationAction({
+          entityType: "transaction",
+          entityId: transaction.id,
+          summary: `Failed tag change on ${formatINR(transaction.amount)} → ${targetName}`,
+          errorMessage: msg,
+        });
+        toast.error(`${msg} Tag was reverted.`);
       }
-
-      if (res.createdCategory) {
-        addCategoryLocal(res.createdCategory);
-      }
-
-      emitTransactionEvent({
-        type: "commit",
-        transaction: res.transaction,
-      });
-
-      const targetName =
-        res.createdCategory?.name ?? nextCategory?.name ?? "category";
-      toast.success(
-        res.createdCategory
-          ? `Created "${res.createdCategory.name}" & updated transaction`
-          : `Updated category to "${targetName}"`,
-      );
-
-      clearCategoryChange();
-    } finally {
-      setIsSaving(false);
-    }
+    })();
   }
 
   if (!request) {
@@ -123,7 +178,7 @@ export function GlobalChangeCategoryDialog() {
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && !isSaving) {
+        if (!nextOpen) {
           clearCategoryChange();
         }
       }}
@@ -213,7 +268,6 @@ export function GlobalChangeCategoryDialog() {
             <Button
               type="button"
               variant="outline"
-              disabled={isSaving}
               onClick={clearCategoryChange}
             >
               Cancel
@@ -221,15 +275,10 @@ export function GlobalChangeCategoryDialog() {
             <Button
               type="button"
               variant="gold"
-              disabled={isSaving}
               onClick={handleConfirm}
               className="gap-1.5"
             >
-              {isSaving ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Check className="size-4" aria-hidden="true" />
-              )}
+              <Check className="size-4" aria-hidden="true" />
               Confirm update
             </Button>
           </div>

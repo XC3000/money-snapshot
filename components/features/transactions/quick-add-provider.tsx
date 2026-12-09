@@ -12,6 +12,8 @@ import {
 } from "react";
 import type {
   AccountRecord,
+  ActivityEntityType,
+  ActivityLogRecord,
   CategoryRecord,
   TransactionKind,
   TransactionRecord,
@@ -21,6 +23,83 @@ export interface OptimisticTransactionEvent {
   type: "upsert_optimistic" | "commit" | "rollback" | "delete" | "restore";
   tempId?: string;
   transaction: TransactionRecord;
+  /** Original transaction snapshot used to restore state cleanly on edit/retag failure. */
+  previousTransaction?: TransactionRecord;
+}
+
+export interface OptimisticActivityInput {
+  tempKey: string;
+  action: string;
+  entityType: ActivityEntityType;
+  entityId?: string | null;
+  summary: string;
+  details?: Record<string, unknown>;
+}
+
+/**
+ * Shared state reducer for optimistic transaction lists across Dashboard,
+ * Transactions, and Month view. Supports clean rollback for both new temp rows
+ * and edited existing rows (`previousTransaction`).
+ */
+export function applyOptimisticTransactionEvent(
+  prev: TransactionRecord[],
+  event: OptimisticTransactionEvent,
+  options?: { fitsScope?: (tx: TransactionRecord) => boolean },
+): TransactionRecord[] {
+  const fits = options?.fitsScope ?? (() => true);
+
+  if (event.type === "upsert_optimistic") {
+    if (!fits(event.transaction)) {
+      return prev.filter((t) => t.id !== event.transaction.id);
+    }
+    const exists = prev.some((t) => t.id === event.transaction.id);
+    if (exists) {
+      return prev.map((t) =>
+        t.id === event.transaction.id ? event.transaction : t,
+      );
+    }
+    return [event.transaction, ...prev];
+  }
+
+  if (event.type === "commit") {
+    const withoutTemp = prev.filter(
+      (t) => t.id !== event.tempId && t.id !== event.transaction.id,
+    );
+    if (!fits(event.transaction)) return withoutTemp;
+    return [event.transaction, ...withoutTemp].sort((a, b) =>
+      b.occurred_on.localeCompare(a.occurred_on),
+    );
+  }
+
+  if (event.type === "rollback") {
+    if (event.previousTransaction) {
+      const prevTx = event.previousTransaction;
+      const withoutTemp = prev.filter((t) => t.id !== event.tempId);
+      if (!fits(prevTx)) return withoutTemp;
+      const exists = withoutTemp.some((t) => t.id === prevTx.id);
+      if (exists) {
+        return withoutTemp.map((t) => (t.id === prevTx.id ? prevTx : t));
+      }
+      return [prevTx, ...withoutTemp].sort((a, b) =>
+        b.occurred_on.localeCompare(a.occurred_on),
+      );
+    }
+    return prev.filter((t) => t.id !== event.tempId);
+  }
+
+  if (event.type === "delete") {
+    return prev.filter((t) => t.id !== event.transaction.id);
+  }
+
+  if (event.type === "restore") {
+    if (!fits(event.transaction)) return prev;
+    const without = prev.filter((t) => t.id !== event.transaction.id);
+    return [event.transaction, ...without].sort((a, b) =>
+      b.occurred_on.localeCompare(a.occurred_on),
+    );
+  }
+
+  return prev;
 }
 
 type Listener = (event: OptimisticTransactionEvent) => void;
@@ -68,6 +147,16 @@ interface QuickAddContextValue {
   removeCategoryLocal: (categoryId: string) => void;
   emitTransactionEvent: (event: OptimisticTransactionEvent) => void;
   subscribeTransactionEvents: (listener: Listener) => () => void;
+  activityEntries: ActivityLogRecord[];
+  pushOptimisticActivity: (entry: OptimisticActivityInput) => void;
+  resolveOptimisticActivity: (
+    tempKey: string,
+    resolution: {
+      status: "succeeded" | "failed";
+      entityId?: string | null;
+      errorMessage?: string;
+    },
+  ) => void;
   /** True while any editor, sheet or confirm dialog is open. */
   isBusy: boolean;
   /** True while an optimistic write has not yet committed or rolled back. */
@@ -101,6 +190,9 @@ export function QuickAddProvider({
     useState<DeleteTransactionRequest | null>(null);
   const [categoryChangeRequest, setCategoryChangeRequest] =
     useState<CategoryChangeRequest | null>(null);
+  const [activityEntries, setActivityEntries] = useState<ActivityLogRecord[]>(
+    [],
+  );
 
   const listenersRef = useRef(new Set<Listener>());
   const pendingWritesRef = useRef(new Map<string, number>());
@@ -185,14 +277,64 @@ export function QuickAddProvider({
 
   const emitTransactionEvent = useCallback(
     (event: OptimisticTransactionEvent) => {
-      if (event.tempId) {
-        if (event.type === "upsert_optimistic") {
-          pendingWritesRef.current.set(event.tempId, Date.now());
-        } else if (event.type === "commit" || event.type === "rollback") {
-          pendingWritesRef.current.delete(event.tempId);
+      const writeKey = event.tempId ?? event.transaction.id;
+      if (writeKey) {
+        if (event.type === "upsert_optimistic" || event.type === "delete") {
+          pendingWritesRef.current.set(writeKey, Date.now());
+        } else if (
+          event.type === "commit" ||
+          event.type === "rollback" ||
+          event.type === "restore"
+        ) {
+          pendingWritesRef.current.delete(writeKey);
         }
       }
       listenersRef.current.forEach((listener) => listener(event));
+    },
+    [],
+  );
+
+  const pushOptimisticActivity = useCallback(
+    (entry: OptimisticActivityInput) => {
+      const record: ActivityLogRecord = {
+        id: entry.tempKey,
+        action: entry.action,
+        entity_type: entry.entityType,
+        entity_id: entry.entityId ?? null,
+        status: "pending",
+        summary: entry.summary,
+        details: entry.details ?? {},
+        created_at: new Date().toISOString(),
+      };
+      setActivityEntries((prev) => [record, ...prev].slice(0, 60));
+    },
+    [],
+  );
+
+  const resolveOptimisticActivity = useCallback(
+    (
+      tempKey: string,
+      resolution: {
+        status: "succeeded" | "failed";
+        entityId?: string | null;
+        errorMessage?: string;
+      },
+    ) => {
+      setActivityEntries((prev) =>
+        prev.map((item) => {
+          if (item.id !== tempKey) return item;
+          return {
+            ...item,
+            status: resolution.status,
+            entity_id: resolution.entityId ?? item.entity_id,
+            action:
+              resolution.status === "failed" ? "mutation.failed" : item.action,
+            details: resolution.errorMessage
+              ? { ...item.details, error: resolution.errorMessage }
+              : item.details,
+          };
+        }),
+      );
     },
     [],
   );
@@ -245,6 +387,9 @@ export function QuickAddProvider({
       removeCategoryLocal,
       emitTransactionEvent,
       subscribeTransactionEvents,
+      activityEntries,
+      pushOptimisticActivity,
+      resolveOptimisticActivity,
       isBusy,
       hasPendingWrites,
     }),
@@ -272,6 +417,9 @@ export function QuickAddProvider({
       removeCategoryLocal,
       emitTransactionEvent,
       subscribeTransactionEvents,
+      activityEntries,
+      pushOptimisticActivity,
+      resolveOptimisticActivity,
       isBusy,
       hasPendingWrites,
     ],

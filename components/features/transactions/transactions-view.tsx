@@ -35,7 +35,10 @@ import {
   DailyLedgerCards,
   groupTransactionsByDay,
 } from "./daily-ledger-cards";
-import { useQuickAdd } from "./quick-add-provider";
+import {
+  applyOptimisticTransactionEvent,
+  useQuickAdd,
+} from "./quick-add-provider";
 
 type KindFilter = "all" | TransactionKind;
 
@@ -121,42 +124,12 @@ export function TransactionsView({
     }
 
     return subscribeTransactionEvents((event) => {
-      if (event.type === "upsert_optimistic") {
-        setItems((prev) => {
-          if (!fitsScope(event.transaction)) {
-            return prev.filter((t) => t.id !== event.transaction.id);
-          }
-          const exists = prev.some((t) => t.id === event.transaction.id);
-          if (exists) {
-            return prev.map((t) =>
-              t.id === event.transaction.id ? event.transaction : t,
-            );
-          }
-          return [event.transaction, ...prev];
-        });
-      } else if (event.type === "commit") {
+      if (event.type === "commit") {
         setRecentCommitId(event.transaction.id);
-        setItems((prev) => {
-          const withoutTemp = prev.filter(
-            (t) => t.id !== event.tempId && t.id !== event.transaction.id,
-          );
-          if (!fitsScope(event.transaction)) return withoutTemp;
-          return [event.transaction, ...withoutTemp].sort((a, b) =>
-            b.occurred_on.localeCompare(a.occurred_on),
-          );
-        });
-      } else if (event.type === "rollback") {
-        setItems((prev) => prev.filter((t) => t.id !== event.tempId));
-      } else if (event.type === "delete") {
-        setItems((prev) => prev.filter((t) => t.id !== event.transaction.id));
-      } else if (event.type === "restore") {
-        setItems((prev) => {
-          if (!fitsScope(event.transaction)) return prev;
-          return [event.transaction, ...prev].sort((a, b) =>
-            b.occurred_on.localeCompare(a.occurred_on),
-          );
-        });
       }
+      setItems((prev) =>
+        applyOptimisticTransactionEvent(prev, event, { fitsScope }),
+      );
     });
   }, [
     subscribeTransactionEvents,

@@ -8,8 +8,9 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { Check, Loader2, Zap } from "lucide-react";
+import { Check, Zap } from "lucide-react";
 import { toast } from "sonner";
+import { logFailedMutationAction } from "@/lib/actions/activity";
 import { saveTransactionAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
 import { resolveCategoryColor } from "@/lib/format/icons";
@@ -88,8 +89,14 @@ function QuickExpenseForm({
   onDone: () => void;
   defaults: QuickExpenseDefaults;
 }) {
-  const { accounts, categories, addCategoryLocal, emitTransactionEvent } =
-    useQuickAdd();
+  const {
+    accounts,
+    categories,
+    addCategoryLocal,
+    emitTransactionEvent,
+    pushOptimisticActivity,
+    resolveOptimisticActivity,
+  } = useQuickAdd();
 
   const inputRef = useRef<SmartInputHandle>(null);
   const [rawInput, setRawInput] = useState("");
@@ -97,7 +104,6 @@ function QuickExpenseForm({
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [helpPinned, setHelpPinned] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
   const [memory, setMemory] = useState(loadQuickAddMemory);
   const [isMac] = useState(
@@ -245,7 +251,6 @@ function QuickExpenseForm({
   }
 
   async function save({ addAnother }: { addAnother: boolean }) {
-    if (isPending) return;
     setError(null);
     if (blocker || !effective.account || !effective.amount) {
       setError(blocker ?? "Check your expense.");
@@ -284,50 +289,83 @@ function QuickExpenseForm({
       created_at: new Date().toISOString(),
     };
 
+    const activityKey = `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const label =
+      effective.title || effective.newCategoryName || effective.category?.name || "Expense";
+
     emitTransactionEvent({ type: "upsert_optimistic", tempId, transaction: optimisticTx });
+    pushOptimisticActivity({
+      tempKey: activityKey,
+      action: "transaction.created",
+      entityType: "transaction",
+      summary: `Added expense ${formatINR(optimisticTx.amount)} · ${label}`,
+      details: {
+        amount: optimisticTx.amount,
+        kind: "expense",
+        occurred_on: optimisticTx.occurred_on,
+        title: optimisticTx.title,
+      },
+    });
 
-    setIsPending(true);
-    try {
-      const result = await saveTransactionAction(validated.data);
-      if (!result.ok || !result.transaction) {
-        emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
-        const msg = result.error ?? "Could not save expense.";
-        setError(msg);
-        toast.error(msg);
-        return;
-      }
+    recordQuickAddSave({
+      title: effective.title,
+      categoryId: optimisticTx.category_id,
+      accountId: optimisticTx.account_id,
+      learnCategory: effective.categorySource !== "fallback",
+    });
+    setMemory(loadQuickAddMemory());
 
-      emitTransactionEvent({ type: "commit", tempId, transaction: result.transaction });
-      if (result.createdCategory) addCategoryLocal(result.createdCategory);
+    toast.success(`${formatINR(optimisticTx.amount)} · ${label} added`, {
+      description: describeDate(optimisticTx.occurred_on, new Date()),
+    });
 
-      recordQuickAddSave({
-        title: effective.title,
-        categoryId: result.transaction.category_id,
-        accountId: result.transaction.account_id,
-        learnCategory: effective.categorySource !== "fallback",
-      });
-      setMemory(loadQuickAddMemory());
-
-      const label =
-        effective.title || effective.newCategoryName || effective.category?.name || "Expense";
-      toast.success(`${formatINR(result.transaction.amount)} · ${label} added`, {
-        description: describeDate(result.transaction.occurred_on, new Date()),
-      });
-
-      if (addAnother) {
-        setAddedCount((n) => n + 1);
-        resetForNext();
-      } else {
-        onDone();
-      }
-    } catch {
-      emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
-      const msg = "Something went wrong while saving.";
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setIsPending(false);
+    if (addAnother) {
+      setAddedCount((n) => n + 1);
+      resetForNext();
+    } else {
+      onDone();
     }
+
+    void (async () => {
+      try {
+        const result = await saveTransactionAction(validated.data);
+        if (!result.ok || !result.transaction) {
+          emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
+          const msg = result.error ?? "Could not save expense.";
+          resolveOptimisticActivity(activityKey, {
+            status: "failed",
+            errorMessage: msg,
+          });
+          toast.error(`${msg} Changes were reverted.`);
+          return;
+        }
+
+        emitTransactionEvent({ type: "commit", tempId, transaction: result.transaction });
+        if (result.createdCategory) addCategoryLocal(result.createdCategory);
+        resolveOptimisticActivity(activityKey, {
+          status: "succeeded",
+          entityId: result.transaction.id,
+        });
+      } catch {
+        emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
+        const msg = "Something went wrong while saving in the background.";
+        resolveOptimisticActivity(activityKey, {
+          status: "failed",
+          errorMessage: msg,
+        });
+        void logFailedMutationAction({
+          entityType: "transaction",
+          summary: `Failed to add expense ${formatINR(optimisticTx.amount)} · ${label}`,
+          errorMessage: msg,
+          details: {
+            amount: optimisticTx.amount,
+            kind: "expense",
+            occurred_on: optimisticTx.occurred_on,
+          },
+        });
+        toast.error(`${msg} Changes were reverted.`);
+      }
+    })();
   }
 
   function handleSubmit(e: FormEvent) {
@@ -496,7 +534,6 @@ function QuickExpenseForm({
           variant="outline"
           size="lg"
           onClick={onDone}
-          disabled={isPending}
           className="h-10"
         >
           {addedCount > 0 ? "Done" : "Cancel"}
@@ -506,7 +543,7 @@ function QuickExpenseForm({
           variant="outline"
           size="lg"
           onClick={() => void save({ addAnother: true })}
-          disabled={isPending || Boolean(blocker)}
+          disabled={Boolean(blocker)}
           className="hidden h-10 sm:inline-flex"
           title={`Save and add another (${modKey}+Enter)`}
         >
@@ -519,14 +556,10 @@ function QuickExpenseForm({
           type="submit"
           variant="gold"
           size="lg"
-          disabled={isPending || Boolean(blocker)}
+          disabled={Boolean(blocker)}
           className="h-10 flex-1"
         >
-          {isPending ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Zap className="size-4" aria-hidden="true" />
-          )}
+          <Zap className="size-4" aria-hidden="true" />
           <span className="truncate">
             {blocker ?? `Add ${formatINR(effective.amount ?? 0)}`}
           </span>
