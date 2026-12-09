@@ -42,8 +42,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/fields";
-import { AppLockPanel } from "@/components/features/profile/app-lock-panel";
-import { clearAppLockOnSignOutAction } from "@/lib/actions/app-lock";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
@@ -169,7 +167,6 @@ export function ProfilePhase1Panel({
         toast.error(error.message);
         return;
       }
-      await clearAppLockOnSignOutAction().catch(() => {});
       toast.success("Signed out");
       router.push("/login");
       router.refresh();
@@ -365,8 +362,6 @@ export function ProfilePhase1Panel({
           </div>
         </Panel>
       </div>
-
-      <AppLockPanel />
 
       {/* Categories management */}
       <Panel

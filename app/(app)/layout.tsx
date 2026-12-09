@@ -10,7 +10,7 @@ async function AuthenticatedAppShell({
   children: React.ReactNode;
 }) {
   const session = await requireAuthSession();
-  const { displayName, accounts, categories, appLock } = await getCachedShellData(
+  const { displayName, accounts, categories } = await getCachedShellData(
     session.userId,
     session.accessToken,
   );
@@ -21,7 +21,6 @@ async function AuthenticatedAppShell({
       displayName={displayName}
       initialAccounts={accounts}
       initialCategories={categories}
-      appLock={appLock}
     >
       {children}
     </AppNavigationShell>

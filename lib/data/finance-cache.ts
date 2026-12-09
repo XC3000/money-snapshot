@@ -39,7 +39,6 @@ export async function getCachedShellData(
   displayName: string | null;
   accounts: AccountRecord[];
   categories: CategoryRecord[];
-  appLock: { enabled: boolean; relockSeconds: number };
 }> {
   "use cache";
   cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
@@ -51,7 +50,7 @@ export async function getCachedShellData(
   );
 
   const supabase = createCachedSupabaseClient(accessToken);
-  const [profileRes, accountsRes, categoriesRes, lockRes] = await Promise.all([
+  const [profileRes, accountsRes, categoriesRes] = await Promise.all([
     supabase
       .from("profiles")
       .select("display_name")
@@ -70,16 +69,7 @@ export async function getCachedShellData(
       .eq("user_id", userId)
       .order("is_default", { ascending: false })
       .order("name", { ascending: true }),
-    supabase.rpc("get_app_lock_status"),
   ]);
-
-  const lockRow = (
-    !lockRes.error && Array.isArray(lockRes.data) ? lockRes.data[0] : null
-  ) as { enabled?: boolean; relock_after_seconds?: number } | null;
-  const appLock = {
-    enabled: Boolean(lockRow?.enabled),
-    relockSeconds: lockRow?.relock_after_seconds ?? 60,
-  };
 
   const displayName = !profileRes.error
     ? (profileRes.data?.display_name ?? null)
@@ -96,7 +86,7 @@ export async function getCachedShellData(
   const categories: CategoryRecord[] =
     !categoriesRes.error && categoriesRes.data ? categoriesRes.data : [];
 
-  return { displayName, accounts, categories, appLock };
+  return { displayName, accounts, categories };
 }
 
 /** Cached 6-month transactions window powering `/dashboard` analytics & recent ledger. */
