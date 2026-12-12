@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import {
   ArrowLeftRight,
@@ -17,6 +17,7 @@ import {
   Percent,
   PiggyBank,
   Plus,
+  Search,
   UserRound,
   Users,
   Wallet,
@@ -39,6 +40,7 @@ import { GlobalChangeCategoryDialog } from "@/components/features/transactions/c
 import { GlobalDeleteTransactionDialog } from "@/components/features/transactions/delete-transaction-dialog";
 import { QuickExpenseModal } from "@/components/features/transactions/quick-expense/quick-expense-modal";
 import { GlobalTransactionSheet } from "@/components/features/transactions/transaction-sheet";
+import { CommandPalette } from "@/components/features/command-palette/command-palette";
 import { BackgroundRefresh } from "@/components/features/navigation/background-refresh";
 import { NavPendingIndicator } from "@/components/features/navigation/nav-pending-indicator";
 import { createClient } from "@/lib/supabase/client";
@@ -137,6 +139,12 @@ export function AppNavigationShell({
   );
 }
 
+const subscribeNoop = () => () => {};
+const getIsAppleClient = () =>
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+const getIsAppleServer = () => true;
+
 function ShellInner({
   children,
   userEmail,
@@ -148,6 +156,13 @@ function ShellInner({
 }) {
   const pathname = usePathname();
   const { openNew, openQuickExpense } = useQuickAdd();
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const isApple = useSyncExternalStore(
+    subscribeNoop,
+    getIsAppleClient,
+    getIsAppleServer,
+  );
+  const shortcutLabel = isApple ? "⌘K" : "Ctrl+K";
   const displayLabel = displayName || userEmail?.split("@")[0] || "Account";
   const initials = displayLabel
     .split(/[\s._-]+/)
@@ -159,6 +174,18 @@ function ShellInner({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k"
+      ) {
+        event.preventDefault();
+        setIsCommandOpen((prev) => !prev);
+        return;
+      }
+      if (isCommandOpen) {
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
@@ -185,7 +212,7 @@ function ShellInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openNew, openQuickExpense]);
+  }, [openNew, openQuickExpense, isCommandOpen]);
 
   return (
     <div className="flex min-h-dvh w-full overflow-x-clip">
@@ -231,6 +258,20 @@ function ShellInner({
               Q
             </kbd>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setIsCommandOpen(true)}
+            className="press flex items-center justify-between rounded-xl border border-border/70 bg-background/60 px-3.5 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="size-3.5" aria-hidden="true" />
+              Search or jump…
+            </span>
+            <kbd className="rounded-md bg-muted px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground">
+              {shortcutLabel}
+            </kbd>
+          </button>
         </div>
 
         <nav aria-label="Main" className="flex flex-col gap-1">
@@ -263,6 +304,7 @@ function ShellInner({
           initials={initials}
           displayLabel={displayLabel}
           userEmail={userEmail}
+          onOpenCommand={() => setIsCommandOpen(true)}
         />
       </aside>
 
@@ -271,12 +313,21 @@ function ShellInner({
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/85 px-4 py-3 backdrop-blur lg:hidden">
           <Logo />
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              aria-label="Quick command and search"
+              className="press inline-flex size-9 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <Search className="size-4" aria-hidden="true" />
+            </button>
             <ThemeToggle />
             <UserMenuPopover
               variant="avatar"
               initials={initials}
               displayLabel={displayLabel}
               userEmail={userEmail}
+              onOpenCommand={() => setIsCommandOpen(true)}
             />
           </div>
         </header>
@@ -346,6 +397,8 @@ function ShellInner({
           })}
         </ul>
       </nav>
+
+      <CommandPalette open={isCommandOpen} onOpenChange={setIsCommandOpen} />
     </div>
   );
 }
@@ -355,11 +408,13 @@ function UserMenuPopover({
   initials,
   displayLabel,
   userEmail,
+  onOpenCommand,
 }: {
   variant: "sidebar" | "avatar";
   initials: string;
   displayLabel: string;
   userEmail?: string | null;
+  onOpenCommand: () => void;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -436,6 +491,18 @@ function UserMenuPopover({
         </div>
 
         <div className="h-px bg-border" />
+
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            onOpenCommand();
+          }}
+          className="press flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Search className="size-4 text-primary" aria-hidden="true" />
+          Quick command
+        </button>
 
         <Link
           href="/people"
