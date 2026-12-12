@@ -1,9 +1,15 @@
+import {
+  normalizeTransactionRow,
+  TRANSACTION_SELECT,
+} from "@/lib/data/transaction-select";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
 import type {
   AccountRecord,
   ActivityLogRecord,
   CategoryRecord,
+  PersonRecord,
+  PersonSpendSummary,
   TransactionRecord,
 } from "@/lib/types/finance";
 import { userTags } from "./cache-tags";
@@ -103,7 +109,7 @@ export async function getCachedDashboardTransactions(
   const { data, error } = await supabase
     .from("transactions")
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
     )
     .eq("user_id", userId)
     .gte("occurred_on", sixMonthsStartIso)
@@ -111,7 +117,7 @@ export async function getCachedDashboardTransactions(
     .order("created_at", { ascending: false });
 
   if (error || !data) return [];
-  return data.map((row) => ({ ...row, amount: Number(row.amount) }));
+  return data.map(normalizeTransactionRow);
 }
 
 /** Cached two-month window (`prevMonthStartISO..monthEndISO`) powering `/month`. */
@@ -129,7 +135,7 @@ export async function getCachedMonthTransactions(
   const { data, error } = await supabase
     .from("transactions")
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
     )
     .eq("user_id", userId)
     .gte("occurred_on", prevMonthStartISO)
@@ -138,7 +144,7 @@ export async function getCachedMonthTransactions(
     .order("created_at", { ascending: false });
 
   if (error || !data) return [];
-  return data.map((row) => ({ ...row, amount: Number(row.amount) }));
+  return data.map(normalizeTransactionRow);
 }
 
 /** Cached single-month transactions powering `/transactions` daily ledger view. */
@@ -156,7 +162,7 @@ export async function getCachedTransactionsMonth(
   const { data, error } = await supabase
     .from("transactions")
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
     )
     .eq("user_id", userId)
     .gte("occurred_on", monthStartISO)
@@ -165,7 +171,7 @@ export async function getCachedTransactionsMonth(
     .order("created_at", { ascending: false });
 
   if (error || !data) return [];
-  return data.map((row) => ({ ...row, amount: Number(row.amount) }));
+  return data.map(normalizeTransactionRow);
 }
 
 /** Cached per-category linked item counts aggregated via SQL `get_category_usage()`. */
@@ -216,4 +222,55 @@ export async function getCachedActivityLogs(
     return [];
   }
   return data as ActivityLogRecord[];
+}
+
+/** Cached people (contacts) for tagging expenses. */
+export async function getCachedPeople(
+  userId: string,
+  accessToken: string,
+): Promise<PersonRecord[]> {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
+  cacheTag(userTags.people(userId));
+
+  const supabase = createCachedSupabaseClient(accessToken);
+  const { data, error } = await supabase
+    .from("people")
+    .select("id, name, email, archived, created_at")
+    .eq("user_id", userId)
+    .order("name", { ascending: true });
+
+  if (error || !data) return [];
+  return data as PersonRecord[];
+}
+
+/**
+ * Cached per-person spend + outstanding share totals via SQL
+ * `people_spend_summary(p_from, p_to)`. Pass nulls for all-time.
+ */
+export async function getCachedPeopleSummary(
+  userId: string,
+  accessToken: string,
+  fromIso: string | null,
+  toIso: string | null,
+): Promise<PersonSpendSummary[]> {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
+  cacheTag(userTags.people(userId), userTags.transactions(userId));
+
+  const supabase = createCachedSupabaseClient(accessToken);
+  const { data, error } = await supabase.rpc("people_spend_summary", {
+    p_from: fromIso,
+    p_to: toIso,
+  });
+
+  if (error || !Array.isArray(data)) return [];
+  return (data as Record<string, unknown>[]).map((r) => ({
+    person_id: String(r.person_id),
+    expense_count: Number(r.expense_count ?? 0),
+    shared_total: Number(r.shared_total ?? 0),
+    share_total: Number(r.share_total ?? 0),
+    outstanding: Number(r.outstanding ?? 0),
+    last_tagged_on: (r.last_tagged_on as string | null) ?? null,
+  }));
 }

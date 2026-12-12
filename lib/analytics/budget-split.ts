@@ -1,3 +1,4 @@
+import { getSpendAmount } from "./spend.ts";
 import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
 import type {
   BudgetSplitMonthMetrics,
@@ -354,8 +355,10 @@ export function computeBudgetSplitMonthMetrics(
   let recordedIncome = 0;
 
   for (const tx of transactions) {
-    const amount = Number(tx.amount);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const rawAmount = Number(tx.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) continue;
+    // Your spend: amount minus shares others have settled (see ./spend.ts).
+    const amount = getSpendAmount(tx);
 
     const txMonthKey = tx.occurred_on.slice(0, 7);
     if (txMonthKey === context.monthKey) {

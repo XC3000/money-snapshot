@@ -1,5 +1,9 @@
 "use server";
 
+import {
+  normalizeTransactionRow,
+  TRANSACTION_SELECT,
+} from "@/lib/data/transaction-select";
 import { updateTag } from "next/cache";
 import {
   formatTransactionSummary,
@@ -8,7 +12,12 @@ import {
 import { userTags } from "@/lib/data/cache-tags";
 import { CATEGORY_PALETTE } from "@/lib/format/icons";
 import { createClient } from "@/lib/supabase/server";
-import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
+import type {
+  CategoryRecord,
+  TransactionKind,
+  TransactionRecord,
+  TransactionShare,
+} from "@/lib/types/finance";
 import {
   saveTransactionSchema,
   updateTransactionCategorySchema,
@@ -21,6 +30,8 @@ export interface SaveTransactionResult {
   transaction?: TransactionRecord;
   createdCategory?: CategoryRecord | null;
   error?: string;
+  /** Set when the transaction saved but tagging people failed. */
+  sharesError?: string;
 }
 
 function invalidateTransactionCaches(
@@ -28,6 +39,7 @@ function invalidateTransactionCaches(
   includeCategories = false,
 ) {
   updateTag(userTags.transactions(userId));
+  updateTag(userTags.people(userId));
   updateTag(userTags.accounts(userId));
   if (includeCategories) {
     updateTag(userTags.categories(userId));
@@ -111,7 +123,7 @@ export async function saveTransactionAction(
       .eq("id", data.id)
       .eq("user_id", user.id)
       .select(
-        "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+        TRANSACTION_SELECT,
       )
       .single();
 
@@ -156,11 +168,21 @@ export async function saveTransactionAction(
       },
     });
 
+    const sharesResult = await applyTransactionShares(
+      supabase,
+      updated.id,
+      rowPayload.kind,
+      data.shares,
+    );
     invalidateTransactionCaches(user.id, Boolean(createdCategory));
+    const updatedTx = normalizeTransactionRow(updated);
     return {
       ok: true,
-      transaction: { ...updated, amount: Number(updated.amount) },
+      transaction: sharesResult.shares
+        ? { ...updatedTx, shares: sharesResult.shares }
+        : updatedTx,
       createdCategory,
+      sharesError: sharesResult.error,
     };
   }
 
@@ -171,7 +193,7 @@ export async function saveTransactionAction(
       ...rowPayload,
     })
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
     )
     .single();
 
@@ -215,15 +237,63 @@ export async function saveTransactionAction(
     },
   });
 
+  const sharesResult = await applyTransactionShares(
+    supabase,
+    inserted.id,
+    rowPayload.kind,
+    data.shares,
+  );
   invalidateTransactionCaches(user.id, Boolean(createdCategory));
+  const insertedTx = normalizeTransactionRow(inserted);
   return {
     ok: true,
-    transaction: { ...inserted, amount: Number(inserted.amount) },
+    transaction: sharesResult.shares
+      ? { ...insertedTx, shares: sharesResult.shares }
+      : insertedTx,
     createdCategory,
+    sharesError: sharesResult.error,
   };
 }
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Replace a transaction's tagged people + shares atomically via the
+ * `set_transaction_shares` RPC. `undefined` shares leaves tags untouched
+ * (e.g. SMS import); an empty array clears them. Non-expenses have their
+ * shares cleared by a DB trigger.
+ */
+async function applyTransactionShares(
+  supabase: SupabaseServerClient,
+  transactionId: string,
+  kind: TransactionKind,
+  shares: SaveTransactionInput["shares"],
+): Promise<{ shares?: TransactionShare[]; error?: string }> {
+  if (shares === undefined || kind !== "expense") return {};
+
+  const { error } = await supabase.rpc("set_transaction_shares", {
+    p_transaction_id: transactionId,
+    p_shares: shares.map((s) => ({
+      person_id: s.personId,
+      share_amount: Math.round(s.shareAmount * 100) / 100,
+    })),
+  });
+
+  const { data: rows } = await supabase
+    .from("transaction_people")
+    .select("person_id, share_amount, settled_at")
+    .eq("transaction_id", transactionId);
+
+  const current: TransactionShare[] = (rows ?? []).map((r) => ({
+    person_id: r.person_id as string,
+    share_amount: Number(r.share_amount),
+    settled_at: (r.settled_at as string | null) ?? null,
+  }));
+
+  return error
+    ? { shares: current, error: error.message || "Could not tag people." }
+    : { shares: current };
+}
 
 async function resolveOrCreateCategory(
   supabase: SupabaseServerClient,
@@ -382,7 +452,7 @@ export async function updateTransactionCategoryAction(
     .eq("id", existing.id)
     .eq("user_id", user.id)
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
     )
     .single();
 
@@ -428,7 +498,7 @@ export async function updateTransactionCategoryAction(
   invalidateTransactionCaches(user.id, Boolean(resolved.createdCategory));
   return {
     ok: true,
-    transaction: { ...updated, amount: Number(updated.amount) },
+    transaction: normalizeTransactionRow(updated),
     createdCategory: resolved.createdCategory,
   };
 }
@@ -531,7 +601,7 @@ export async function restoreTransactionAction(
       transfer_account_id: tx.transfer_account_id,
     })
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
     )
     .single();
 
@@ -573,6 +643,6 @@ export async function restoreTransactionAction(
   invalidateTransactionCaches(user.id);
   return {
     ok: true,
-    transaction: { ...inserted, amount: Number(inserted.amount) },
+    transaction: normalizeTransactionRow(inserted),
   };
 }

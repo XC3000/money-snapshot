@@ -1,3 +1,4 @@
+import { getSpendAmount } from "./spend.ts";
 import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
 
 export interface MonthAtAGlanceMetrics {
@@ -151,8 +152,10 @@ export function computeDashboardMetrics(
 
   for (const tx of transactions) {
     if (tx.kind === "transfer") continue;
-    const amount = Number(tx.amount);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const rawAmount = Number(tx.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) continue;
+    // Your spend: amount minus shares others have settled (see ./spend.ts).
+    const amount = getSpendAmount(tx);
 
     const txMonthKey = tx.occurred_on.slice(0, 7);
     const txDay = Number.parseInt(tx.occurred_on.slice(8, 10), 10);
@@ -221,6 +224,7 @@ export function computeDashboardMetrics(
   const spendingByCategory: CategorySpendItem[] = Array.from(
     categoryTotals.entries(),
   )
+    .filter(([, amount]) => amount > 0)
     .map(([catKey, amount], fallbackIdx) => {
       const entry = categoryMap.get(catKey);
       return {

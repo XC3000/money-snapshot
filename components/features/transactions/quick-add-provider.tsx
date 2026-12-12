@@ -15,6 +15,7 @@ import type {
   ActivityEntityType,
   ActivityLogRecord,
   CategoryRecord,
+  PersonRecord,
   TransactionKind,
   TransactionRecord,
 } from "@/lib/types/finance";
@@ -123,6 +124,10 @@ export interface CategoryChangeRequest {
 interface QuickAddContextValue {
   accounts: AccountRecord[];
   categories: CategoryRecord[];
+  /** All people (incl. archived) for tagging + display. */
+  people: PersonRecord[];
+  upsertPersonLocal: (person: PersonRecord) => void;
+  removePersonLocal: (personId: string) => void;
   openNew: (defaultKind?: TransactionKind) => void;
   openEdit: (tx: TransactionRecord) => void;
   close: () => void;
@@ -171,12 +176,31 @@ const QuickAddContext = createContext<QuickAddContextValue | null>(null);
 export function QuickAddProvider({
   initialAccounts,
   initialCategories,
+  initialPeople = [],
   children,
 }: {
   initialAccounts: AccountRecord[];
   initialCategories: CategoryRecord[];
+  initialPeople?: PersonRecord[];
   children: ReactNode;
 }) {
+  const [people, setPeople] = useState<PersonRecord[]>(initialPeople);
+  useEffect(() => {
+    setPeople(initialPeople);
+  }, [initialPeople]);
+  const upsertPersonLocal = useCallback((person: PersonRecord) => {
+    setPeople((prev) => {
+      const next = prev.some((p) => p.id === person.id)
+        ? prev.map((p) => (p.id === person.id ? person : p))
+        : [...prev, person];
+      return next.sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+      );
+    });
+  }, []);
+  const removePersonLocal = useCallback((personId: string) => {
+    setPeople((prev) => prev.filter((p) => p.id !== personId));
+  }, []);
   const [accounts, setAccounts] = useState<AccountRecord[]>(initialAccounts);
   const [categories, setCategories] =
     useState<CategoryRecord[]>(initialCategories);
@@ -366,6 +390,9 @@ export function QuickAddProvider({
     () => ({
       accounts,
       categories,
+      people,
+      upsertPersonLocal,
+      removePersonLocal,
       openNew,
       openEdit,
       close,
@@ -396,6 +423,9 @@ export function QuickAddProvider({
     [
       accounts,
       categories,
+      people,
+      upsertPersonLocal,
+      removePersonLocal,
       openNew,
       openEdit,
       close,

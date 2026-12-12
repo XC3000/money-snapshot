@@ -1,8 +1,14 @@
+import {
+  normalizeTransactionRow,
+  TRANSACTION_SELECT,
+} from "@/lib/data/transaction-select";
 import { Suspense } from "react";
 import { formatLocalDateISO } from "@/lib/analytics/dashboard";
 import { parseMonthParam } from "@/lib/analytics/month";
 import { getCachedTransactionsMonth } from "@/lib/data/finance-cache";
 import { getRequestNow } from "@/lib/data/request-time";
+import { getSharedWithMe } from "@/lib/data/shared-with-me";
+import { SharedWithMePanel } from "@/components/features/people/shared-with-me-panel";
 import { requireAuthSession } from "@/lib/supabase/auth-context";
 import { createClient } from "@/lib/supabase/server";
 import { TransactionsView } from "@/components/features/transactions/transactions-view";
@@ -18,6 +24,7 @@ interface TransactionsSearchParams {
   type?: string;
   account?: string;
   category?: string;
+  person?: string;
   from?: string;
   to?: string;
   page?: string;
@@ -28,18 +35,34 @@ async function TransactionsData({
 }: {
   searchParams: Promise<TransactionsSearchParams>;
 }) {
-  const [params, session, nowMs] = await Promise.all([
+  const [params, session, nowMs, sharedRows] = await Promise.all([
     searchParams,
     requireAuthSession(),
     getRequestNow(),
+    getSharedWithMe(),
   ]);
   const currentPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const isAllTime =
-    params.scope === "all" || Boolean(params.from || params.to);
+    params.scope === "all" ||
+    Boolean(params.from || params.to) ||
+    Boolean(params.person && params.person !== "all");
 
   const now = new Date(nowMs);
   const todayIso = formatLocalDateISO(now);
   const monthContext = parseMonthParam(params.month, now);
+
+  // Expenses others tagged this user on, scoped like the list (read-only).
+  const sharedFrom = isAllTime ? (params.from ?? "") : monthContext.monthStartISO;
+  const sharedTo = isAllTime ? (params.to ?? "") : monthContext.monthEndISO;
+  const sharedInScope = sharedRows.filter(
+    (r) =>
+      (!sharedFrom || r.occurred_on >= sharedFrom) &&
+      (!sharedTo || r.occurred_on <= sharedTo),
+  );
+  const sharedSlot =
+    sharedInScope.length > 0 && currentPage === 1 ? (
+      <SharedWithMePanel rows={sharedInScope} limit={5} />
+    ) : null;
 
   if (!isAllTime) {
     const transactions = await getCachedTransactionsMonth(
@@ -58,6 +81,7 @@ async function TransactionsData({
         monthContext={monthContext}
         isAllTime={false}
         todayIso={todayIso}
+        sharedSlot={sharedSlot}
       />
     );
   }
@@ -66,7 +90,7 @@ async function TransactionsData({
   let query = supabase
     .from("transactions")
     .select(
-      "id, account_id, category_id, kind, amount, occurred_on, title, description, transfer_account_id, created_at",
+      TRANSACTION_SELECT,
       { count: "exact" },
     )
     .eq("user_id", session.userId)
@@ -88,6 +112,18 @@ async function TransactionsData({
   if (params.category && params.category !== "all") {
     query = query.eq("category_id", params.category);
   }
+  if (params.person && params.person !== "all") {
+    const { data: tagged } = await supabase
+      .from("transaction_people")
+      .select("transaction_id")
+      .eq("user_id", session.userId)
+      .eq("person_id", params.person);
+    const ids = (tagged ?? []).map((r) => r.transaction_id as string);
+    query = query.in(
+      "id",
+      ids.length ? ids : ["00000000-0000-0000-0000-000000000000"],
+    );
+  }
   if (params.from) {
     query = query.gte("occurred_on", params.from);
   }
@@ -105,10 +141,9 @@ async function TransactionsData({
   const toIdx = fromIdx + PAGE_SIZE - 1;
   const { data, count } = await query.range(fromIdx, toIdx);
 
-  const transactions: TransactionRecord[] = (data ?? []).map((row) => ({
-    ...row,
-    amount: Number(row.amount),
-  }));
+  const transactions: TransactionRecord[] = (data ?? []).map(
+    normalizeTransactionRow,
+  );
 
   return (
     <TransactionsView
@@ -119,6 +154,7 @@ async function TransactionsData({
       monthContext={monthContext}
       isAllTime={true}
       todayIso={todayIso}
+      sharedSlot={sharedSlot}
     />
   );
 }

@@ -8,11 +8,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { getSpendAmount, settledShareTotal } from "@/lib/analytics/spend";
 import { formatINR } from "@/lib/format/currency";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { VAULT_REDUCED_TRANSITION } from "@/lib/motion";
 import type { TransactionRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
+import { PersonAvatar } from "@/components/features/people/person-avatar";
 import { useQuickAdd } from "./quick-add-provider";
 import { TransactionTagPopoverBody } from "./transaction-tag-popover";
 
@@ -35,8 +37,18 @@ export function TransactionListRow({
 }) {
   const prefersReducedMotion = useReducedMotion();
   const [tagPopoverOpen, setTagPopoverOpen] = useState(false);
-  const { categories, accounts, openEdit, requestDeleteTransaction } =
+  const { categories, accounts, people, openEdit, requestDeleteTransaction } =
     useQuickAdd();
+  const shares = tx.kind === "expense" ? (tx.shares ?? []) : [];
+  const owed = shares.reduce(
+    (sum, s) => (s.settled_at ? sum : sum + s.share_amount),
+    0,
+  );
+  const settled = settledShareTotal(tx);
+  const displayAmount = settled > 0 ? getSpendAmount(tx) : tx.amount;
+  const taggedNames = shares
+    .map((s) => people.find((p) => p.id === s.person_id)?.name)
+    .filter((n): n is string => Boolean(n));
 
   const categoryIndex = categories.findIndex((c) => c.id === tx.category_id);
   const category = categoryIndex >= 0 ? categories[categoryIndex] : undefined;
@@ -107,10 +119,44 @@ export function TransactionListRow({
             </span>
           ) : null}
         </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {subtitle}
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="truncate">{subtitle}</span>
+          {shares.length > 0 ? (
+            <span
+              className="flex shrink-0 items-center gap-1"
+              title={`With ${taggedNames.join(", ")}`}
+            >
+              <span className="flex -space-x-1.5">
+                {shares.slice(0, 3).map((s) => {
+                  const name =
+                    people.find((p) => p.id === s.person_id)?.name ?? "?";
+                  return (
+                    <PersonAvatar
+                      key={s.person_id}
+                      name={name}
+                      seed={s.person_id}
+                      size="xs"
+                      className="ring-2 ring-card"
+                    />
+                  );
+                })}
+              </span>
+              {shares.length > 3 ? (
+                <span>+{shares.length - 3}</span>
+              ) : null}
+              {owed > 0 ? (
+                <span className="text-income tabular-nums">
+                  owes {formatINR(owed)}
+                </span>
+              ) : null}
+              <span className="sr-only">
+                With {taggedNames.join(", ")}
+              </span>
+            </span>
+          ) : null}
         </span>
       </span>
+      <span className="flex shrink-0 flex-col items-end">
       <motion.span
         initial={
           isNew && !prefersReducedMotion ? { color: "var(--gold)" } : false
@@ -136,8 +182,17 @@ export function TransactionListRow({
         )}
       >
         {tx.kind === "income" ? "+" : ""}
-        {formatINR(tx.amount)}
+        {formatINR(displayAmount)}
       </motion.span>
+      {settled > 0 ? (
+        <span
+          className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
+          title={`You paid ${formatINR(displayAmount)} of ${formatINR(tx.amount)}; ${formatINR(settled)} was paid back`}
+        >
+          {formatINR(tx.amount)} total · {formatINR(settled)} settled
+        </span>
+      ) : null}
+      </span>
     </>
   );
 

@@ -39,13 +39,50 @@ export interface TransactionRecord {
   description: string | null;
   transfer_account_id: string | null;
   created_at: string;
+  /** People tagged on this expense with their custom share ("owes me"). */
+  shares?: TransactionShare[];
+}
+
+export interface PersonRecord {
+  id: string;
+  name: string;
+  email: string | null;
+  archived: boolean;
+  created_at: string;
+}
+
+export interface TransactionShare {
+  person_id: string;
+  share_amount: number;
+  settled_at: string | null;
+}
+
+export interface PersonSpendSummary {
+  person_id: string;
+  expense_count: number;
+  shared_total: number;
+  share_total: number;
+  outstanding: number;
+  last_tagged_on: string | null;
+}
+
+export interface SharedExpenseForMe {
+  share_id: string;
+  owner_name: string;
+  title: string | null;
+  occurred_on: string;
+  total_amount: number;
+  category_name: string | null;
+  share_amount: number;
+  settled_at: string | null;
 }
 
 export type ActivityEntityType =
   | "transaction"
   | "category"
   | "account"
-  | "profile";
+  | "profile"
+  | "person";
 
 export type ActivityLogStatus = "succeeded" | "failed" | "pending";
 

@@ -14,6 +14,7 @@ import {
 } from "@/components/features/transactions/quick-add-provider";
 import { useBudgetSplit } from "./budget-split-provider";
 import { BudgetSplitSection } from "./budget-split-section";
+import { getSpendAmount } from "@/lib/analytics/spend";
 
 export function SplitCatchView({
   initialTransactions,
@@ -82,7 +83,7 @@ export function SplitCatchView({
       const amt = Number(tx.amount);
       if (!Number.isFinite(amt) || amt <= 0) continue;
       if (tx.kind === "income") income += amt;
-      else if (tx.kind === "expense") spent += amt;
+      else if (tx.kind === "expense") spent += getSpendAmount(tx);
     }
     return { dbIncome: income, dbSpent: spent };
   }, [transactions, monthContext.monthKey]);

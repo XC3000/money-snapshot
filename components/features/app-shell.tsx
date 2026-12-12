@@ -10,6 +10,7 @@ import {
   ChevronsUpDown,
   ClipboardPaste,
   History,
+  Inbox,
   LayoutGrid,
   Loader2,
   LogOut,
@@ -17,6 +18,7 @@ import {
   PiggyBank,
   Plus,
   UserRound,
+  Users,
   Wallet,
   Zap,
 } from "lucide-react";
@@ -40,7 +42,11 @@ import { GlobalTransactionSheet } from "@/components/features/transactions/trans
 import { BackgroundRefresh } from "@/components/features/navigation/background-refresh";
 import { NavPendingIndicator } from "@/components/features/navigation/nav-pending-indicator";
 import { createClient } from "@/lib/supabase/client";
-import type { AccountRecord, CategoryRecord } from "@/lib/types/finance";
+import type {
+  AccountRecord,
+  CategoryRecord,
+  PersonRecord,
+} from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 
 const nav = [
@@ -54,6 +60,8 @@ const nav = [
   },
   { href: "/budgets", label: "Budgets", short: "Budgets", icon: PiggyBank },
   { href: "/accounts", label: "Accounts", short: "Accounts", icon: Wallet },
+  { href: "/people", label: "People", short: "People", icon: Users },
+  { href: "/shared", label: "Shared with me", short: "Shared", icon: Inbox },
   {
     href: "/split",
     label: "50/30/20 Split",
@@ -96,6 +104,7 @@ interface AppNavigationShellProps {
   displayName?: string | null;
   initialAccounts?: AccountRecord[];
   initialCategories?: CategoryRecord[];
+  initialPeople?: PersonRecord[];
 }
 
 export function AppNavigationShell({
@@ -104,12 +113,14 @@ export function AppNavigationShell({
   displayName,
   initialAccounts = [],
   initialCategories = [],
+  initialPeople = [],
 }: AppNavigationShellProps) {
   return (
     <MotionConfig reducedMotion="user">
       <QuickAddProvider
         initialAccounts={initialAccounts}
         initialCategories={initialCategories}
+        initialPeople={initialPeople}
       >
         <BudgetSplitProvider>
           <ShellInner userEmail={userEmail} displayName={displayName}>
@@ -426,6 +437,24 @@ function UserMenuPopover({
 
         <div className="h-px bg-border" />
 
+        <Link
+          href="/people"
+          prefetch={true}
+          onClick={() => setOpen(false)}
+          className="press flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Users className="size-4 text-muted-foreground" aria-hidden="true" />
+          People
+        </Link>
+        <Link
+          href="/shared"
+          prefetch={true}
+          onClick={() => setOpen(false)}
+          className="press flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Inbox className="size-4 text-muted-foreground" aria-hidden="true" />
+          Shared with me
+        </Link>
         <Link
           href="/split"
           prefetch={true}

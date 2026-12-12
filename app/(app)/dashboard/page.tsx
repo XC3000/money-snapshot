@@ -4,9 +4,12 @@ import { ArrowRight } from "lucide-react";
 import { requireAuthSession } from "@/lib/supabase/auth-context";
 import {
   getCachedDashboardTransactions,
+  getCachedPeopleSummary,
   getCachedShellData,
 } from "@/lib/data/finance-cache";
 import { getRequestNow } from "@/lib/data/request-time";
+import { getSharedWithMe } from "@/lib/data/shared-with-me";
+import { SharedWithMePanel } from "@/components/features/people/shared-with-me-panel";
 import { DashboardSplitCard } from "@/components/features/dashboard/dashboard-split-card";
 import { IncomeVsExpenseCard } from "@/components/features/dashboard/income-vs-expense-card";
 import { MonthAtAGlanceCard } from "@/components/features/dashboard/month-at-a-glance-card";
@@ -14,6 +17,7 @@ import { RecentTransactionsPanel } from "@/components/features/dashboard/recent-
 import { SpendVelocityCard } from "@/components/features/dashboard/spend-velocity-card";
 import { SpendingByCategoryCard } from "@/components/features/dashboard/spending-by-category-card";
 import { SpendingPaceCard } from "@/components/features/dashboard/spending-pace-card";
+import { TopPeopleCard } from "@/components/features/dashboard/top-people-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -31,14 +35,34 @@ async function DashboardOverview() {
   const todayIso = formatLocalDateISO(now);
   const sixMonthsStartIso = getSixMonthWindowStartISO(now);
 
-  const [shellData, windowTransactions] = await Promise.all([
-    getCachedShellData(session.userId, session.accessToken),
-    getCachedDashboardTransactions(
-      session.userId,
-      session.accessToken,
-      sixMonthsStartIso,
-    ),
-  ]);
+  const monthStartIso = formatLocalDateISO(
+    new Date(now.getFullYear(), now.getMonth(), 1),
+  );
+  const monthEndIso = formatLocalDateISO(
+    new Date(now.getFullYear(), now.getMonth() + 1, 0),
+  );
+
+  const [shellData, windowTransactions, monthPeople, allTimePeople, sharedRows] =
+    await Promise.all([
+      getCachedShellData(session.userId, session.accessToken),
+      getCachedDashboardTransactions(
+        session.userId,
+        session.accessToken,
+        sixMonthsStartIso,
+      ),
+      getCachedPeopleSummary(
+        session.userId,
+        session.accessToken,
+        monthStartIso,
+        monthEndIso,
+      ),
+      getCachedPeopleSummary(session.userId, session.accessToken, null, null),
+      getSharedWithMe(),
+    ]);
+  const totalOutstanding = allTimePeople.reduce(
+    (sum, p) => sum + p.outstanding,
+    0,
+  );
 
   const { displayName, categories } = shellData;
   const metrics = computeDashboardMetrics(windowTransactions, categories, now);
@@ -69,6 +93,8 @@ async function DashboardOverview() {
         metrics={metrics.atAGlance}
       />
 
+      <SharedWithMePanel rows={sharedRows} title="Shared with you" limit={3} />
+
       <DashboardSplitCard
         transactions={windowTransactions}
         categories={categories}
@@ -98,7 +124,14 @@ async function DashboardOverview() {
         />
       </div>
 
-      <IncomeVsExpenseCard data={metrics.incomeVsExpense} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <IncomeVsExpenseCard data={metrics.incomeVsExpense} />
+        <TopPeopleCard
+          monthName={metrics.monthName}
+          summaries={monthPeople}
+          totalOutstanding={totalOutstanding}
+        />
+      </div>
 
       <RecentTransactionsPanel
         transactions={recentTransactions}

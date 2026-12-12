@@ -28,6 +28,10 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { CategoryCombobox } from "./category-combobox";
+import {
+  PeopleSharePicker,
+  type ShareDraft,
+} from "./people-share-picker";
 import { useQuickAdd } from "./quick-add-provider";
 import { SPLIT_BUCKET_META } from "@/lib/analytics/budget-split";
 import { useBudgetSplit } from "@/components/features/budget-split/budget-split-provider";
@@ -97,6 +101,13 @@ function TransactionForm({
   const [customCategory, setCustomCategory] = useState("");
   const [title, setTitle] = useState(editing?.title ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
+  const [shares, setShares] = useState<ShareDraft[]>(
+    () =>
+      editing?.shares?.map((s) => ({
+        personId: s.person_id,
+        amount: String(s.share_amount),
+      })) ?? [],
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -181,6 +192,13 @@ function TransactionForm({
       customCategoryName: willCreateNewCategory ? trimmedCustom : undefined,
       title: title.trim(),
       description: description.trim(),
+      shares:
+        kind === "expense"
+          ? shares.map((s) => ({
+              personId: s.personId,
+              shareAmount: Number(s.amount) || 0,
+            }))
+          : [],
     };
 
     const parsed = saveTransactionSchema.safeParse(payload);
@@ -210,6 +228,16 @@ function TransactionForm({
           ? (parsed.data.transferAccountId ?? null)
           : null,
       created_at: editing?.created_at ?? new Date().toISOString(),
+      shares:
+        parsed.data.kind === "expense"
+          ? (parsed.data.shares ?? []).map((s) => ({
+              person_id: s.personId,
+              share_amount: Math.round(s.shareAmount * 100) / 100,
+              settled_at:
+                editing?.shares?.find((e) => e.person_id === s.personId)
+                  ?.settled_at ?? null,
+            }))
+          : [],
     };
 
     const kindLabel =
@@ -272,6 +300,9 @@ function TransactionForm({
 
         if (result.createdCategory) {
           addCategoryLocal(result.createdCategory);
+        }
+        if (result.sharesError) {
+          toast.error(`Saved, but tagging people failed: ${result.sharesError}`);
         }
 
         emitTransactionEvent({
@@ -494,6 +525,14 @@ function TransactionForm({
             />
           </div>
         )}
+
+        {kind === "expense" ? (
+          <PeopleSharePicker
+            total={Number(amount) || 0}
+            value={shares}
+            onChange={setShares}
+          />
+        ) : null}
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="tx-title">Title</Label>

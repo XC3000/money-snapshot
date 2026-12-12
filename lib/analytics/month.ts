@@ -1,3 +1,4 @@
+import { getSpendAmount } from "./spend.ts";
 import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
 
 export interface MonthContext {
@@ -158,8 +159,10 @@ export function computeMonthViewMetrics(
   >();
 
   for (const tx of transactions) {
-    const amount = Number(tx.amount);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const rawAmount = Number(tx.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) continue;
+    // Your spend: amount minus shares others have settled (see ./spend.ts).
+    const amount = getSpendAmount(tx);
 
     const txMonthKey = tx.occurred_on.slice(0, 7);
 
@@ -240,6 +243,7 @@ export function computeMonthViewMetrics(
   );
 
   const whereItWent: WhereItWentItem[] = Array.from(currentCatTotals.entries())
+    .filter(([, amount]) => amount > 0)
     .map(([catKey, amount], fallbackIdx) => {
       const entry = categoryMap.get(catKey);
       const prevAmount = prevCatTotals.get(catKey) ?? 0;
@@ -263,7 +267,7 @@ export function computeMonthViewMetrics(
     .sort((a, b) => b.amount - a.amount);
 
   const topExpenses = [...monthExpenses]
-    .sort((a, b) => Number(b.amount) - Number(a.amount))
+    .sort((a, b) => getSpendAmount(b) - getSpendAmount(a))
     .slice(0, 5);
 
   const frequentNotes: FrequentSpendItem[] = Array.from(noteGroups.entries())

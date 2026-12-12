@@ -6,6 +6,7 @@ import { formatINR } from "@/lib/format/currency";
 import type { TransactionRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { TransactionListRow } from "./transaction-list-row";
+import { getSpendAmount } from "@/lib/analytics/spend";
 
 export function groupTransactionsByDay(
   transactions: TransactionRecord[],
@@ -69,7 +70,7 @@ export function DailyLedgerCards({
           .reduce((s, t) => s + t.amount, 0);
         const dayExpense = list
           .filter((t) => t.kind === "expense")
-          .reduce((s, t) => s + t.amount, 0);
+          .reduce((s, t) => s + getSpendAmount(t), 0);
         const { dayNum, weekday, monthYear, dow, relative } = getDayMeta(
           date,
           todayIso,

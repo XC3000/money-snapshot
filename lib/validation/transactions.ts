@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { transactionShareInputSchema } from "@/lib/validation/people";
 
 export const transactionKindValues = ["income", "expense", "transfer"] as const;
 
@@ -32,8 +33,38 @@ export const saveTransactionSchema = z
       .trim()
       .max(500, "Description must be 500 characters or fewer.")
       .optional(),
+    shares: z
+      .array(transactionShareInputSchema)
+      .max(20, "Tag up to 20 people.")
+      .optional(),
   })
   .superRefine((data, ctx) => {
+    const shares = data.shares ?? [];
+    if (shares.length > 0) {
+      if (data.kind !== "expense") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["shares"],
+          message: "People can only be tagged on expenses.",
+        });
+      }
+      const ids = new Set(shares.map((s) => s.personId));
+      if (ids.size !== shares.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["shares"],
+          message: "Each person can only be tagged once.",
+        });
+      }
+      const total = shares.reduce((sum, s) => sum + s.shareAmount, 0);
+      if (Math.round(total * 100) > Math.round(data.amount * 100)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["shares"],
+          message: "Shares add up to more than the expense amount.",
+        });
+      }
+    }
     if (data.kind === "transfer") {
       if (!data.transferAccountId) {
         ctx.addIssue({

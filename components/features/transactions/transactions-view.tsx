@@ -24,6 +24,7 @@ import {
 } from "react";
 import type { MonthContext } from "@/lib/analytics/month";
 import { formatINR } from "@/lib/format/currency";
+import { getSpendAmount } from "@/lib/analytics/spend";
 import type { TransactionKind, TransactionRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -51,6 +52,7 @@ export function TransactionsView({
   monthContext,
   isAllTime,
   todayIso,
+  sharedSlot,
 }: {
   initialTransactions: TransactionRecord[];
   totalCount: number;
@@ -59,6 +61,8 @@ export function TransactionsView({
   monthContext: MonthContext;
   isAllTime: boolean;
   todayIso: string;
+  /** Read-only expenses others tagged this user on (rendered server-side). */
+  sharedSlot?: React.ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -68,7 +72,7 @@ export function TransactionsView({
     "prev" | "next" | "scope" | null
   >(null);
 
-  const { accounts, categories, openNew, subscribeTransactionEvents } =
+  const { accounts, categories, people, openNew, subscribeTransactionEvents } =
     useQuickAdd();
 
   const [items, setItems] = useState<TransactionRecord[]>(initialTransactions);
@@ -84,12 +88,16 @@ export function TransactionsView({
   const [categoryId, setCategoryId] = useState(
     searchParams.get("category") ?? "all",
   );
+  const [personId, setPersonId] = useState(
+    searchParams.get("person") ?? "all",
+  );
   const [from, setFrom] = useState(searchParams.get("from") ?? "");
   const [to, setTo] = useState(searchParams.get("to") ?? "");
   const [showFilters, setShowFilters] = useState(
     Boolean(
       searchParams.get("account") ||
         searchParams.get("category") ||
+        searchParams.get("person") ||
         searchParams.get("from") ||
         searchParams.get("to"),
     ),
@@ -168,6 +176,7 @@ export function TransactionsView({
     if (kind !== "all") params.set("type", kind);
     if (accountId !== "all") params.set("account", accountId);
     if (categoryId !== "all") params.set("category", categoryId);
+    if (personId !== "all") params.set("person", personId);
     if (nextFrom) params.set("from", nextFrom);
     if (nextTo) params.set("to", nextTo);
 
@@ -189,7 +198,16 @@ export function TransactionsView({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deferredQuery, kind, accountId, categoryId, from, to, currentPage]);
+  }, [
+    deferredQuery,
+    kind,
+    accountId,
+    categoryId,
+    personId,
+    from,
+    to,
+    currentPage,
+  ]);
 
   function navigateToMonth(targetKey: string, dir: "prev" | "next") {
     if (isNavigating) return;
@@ -237,13 +255,22 @@ export function TransactionsView({
         return false;
       }
       if (categoryId !== "all" && t.category_id !== categoryId) return false;
+      if (
+        personId !== "all" &&
+        !(t.shares ?? []).some((s) => s.person_id === personId)
+      ) {
+        return false;
+      }
       if (from && t.occurred_on < from) return false;
       if (to && t.occurred_on > to) return false;
       if (q) {
         const cat = categories.find((c) => c.id === t.category_id)?.name ?? "";
         const acc = accounts.find((a) => a.id === t.account_id)?.name ?? "";
+        const names = (t.shares ?? [])
+          .map((s) => people.find((p) => p.id === s.person_id)?.name ?? "")
+          .join(" ");
         if (
-          !`${t.title ?? ""} ${t.description ?? ""} ${cat} ${acc} ${t.amount}`
+          !`${t.title ?? ""} ${t.description ?? ""} ${cat} ${acc} ${names} ${t.amount}`
             .toLowerCase()
             .includes(q)
         ) {
@@ -256,10 +283,12 @@ export function TransactionsView({
     items,
     categories,
     accounts,
+    people,
     deferredQuery,
     kind,
     accountId,
     categoryId,
+    personId,
     from,
     to,
   ]);
@@ -270,6 +299,7 @@ export function TransactionsView({
     kind !== "all",
     accountId !== "all",
     categoryId !== "all",
+    personId !== "all",
     Boolean(from),
     Boolean(to),
   ].filter(Boolean).length;
@@ -279,6 +309,7 @@ export function TransactionsView({
     setKind("all");
     setAccountId("all");
     setCategoryId("all");
+    setPersonId("all");
     setFrom("");
     setTo("");
   };
@@ -288,7 +319,7 @@ export function TransactionsView({
     .reduce((s, t) => s + t.amount, 0);
   const totalOut = filtered
     .filter((t) => t.kind === "expense")
-    .reduce((s, t) => s + t.amount, 0);
+    .reduce((s, t) => s + getSpendAmount(t), 0);
   const netTotal = totalIn - totalOut;
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -505,7 +536,7 @@ export function TransactionsView({
         {showFilters ? (
           <div
             id="tx-filters"
-            className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4"
+            className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-5"
           >
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="f-account">Account</Label>
@@ -534,6 +565,22 @@ export function TransactionsView({
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="f-person">Person</Label>
+              <NativeSelect
+                id="f-person"
+                value={personId}
+                onChange={(e) => setPersonId(e.target.value)}
+              >
+                <option value="all">Anyone</option>
+                {people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.archived ? " (archived)" : ""}
                   </option>
                 ))}
               </NativeSelect>
@@ -578,6 +625,8 @@ export function TransactionsView({
           </div>
         ) : null}
       </div>
+
+      {sharedSlot}
 
       {/* Daily Ledger Cards */}
       {groups.length === 0 ? (

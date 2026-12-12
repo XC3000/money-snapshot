@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { requireAuthSession } from "@/lib/supabase/auth-context";
-import { getCachedShellData } from "@/lib/data/finance-cache";
+import { getCachedPeople, getCachedShellData } from "@/lib/data/finance-cache";
 import { AppNavigationShell } from "@/components/features/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -10,10 +10,10 @@ async function AuthenticatedAppShell({
   children: React.ReactNode;
 }) {
   const session = await requireAuthSession();
-  const { displayName, accounts, categories } = await getCachedShellData(
-    session.userId,
-    session.accessToken,
-  );
+  const [{ displayName, accounts, categories }, people] = await Promise.all([
+    getCachedShellData(session.userId, session.accessToken),
+    getCachedPeople(session.userId, session.accessToken),
+  ]);
 
   return (
     <AppNavigationShell
@@ -21,6 +21,7 @@ async function AuthenticatedAppShell({
       displayName={displayName}
       initialAccounts={accounts}
       initialCategories={categories}
+      initialPeople={people}
     >
       {children}
     </AppNavigationShell>

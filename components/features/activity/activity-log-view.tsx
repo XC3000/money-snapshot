@@ -246,6 +246,7 @@ export function ActivityLogView({
               ["transaction", "Transactions"],
               ["category", "Categories"],
               ["account", "Accounts"],
+              ["person", "People"],
               ["profile", "Profile"],
             ] as const
           ).map(([val, label]) => {

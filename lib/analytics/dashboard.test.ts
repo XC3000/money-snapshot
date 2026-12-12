@@ -99,6 +99,46 @@ describe("computeDashboardMetrics", () => {
     assert.equal(metrics.velocity.paceDeltaPct, 35);
   });
 
+  it("deducts settled shares from spend; unsettled shares still count", () => {
+    const settled = "2026-12-08T10:00:00Z";
+    const txs: TransactionRecord[] = [
+      // buns & burger: ₹300, Josephine's ₹230 settled -> your spend ₹70
+      makeTx({
+        id: "1",
+        kind: "expense",
+        amount: 300,
+        occurred_on: "2026-12-08",
+        category_id: "cat-food",
+        shares: [{ person_id: "p1", share_amount: 230, settled_at: settled }],
+      }),
+      // ₹1,000 with ₹400 still owed -> full ₹1,000 counts
+      makeTx({
+        id: "2",
+        kind: "expense",
+        amount: 1000,
+        occurred_on: "2026-12-09",
+        category_id: "cat-food",
+        shares: [{ person_id: "p1", share_amount: 400, settled_at: null }],
+      }),
+      // fully reimbursed rent -> ₹0, and no ₹0 category slice
+      makeTx({
+        id: "3",
+        kind: "expense",
+        amount: 500,
+        occurred_on: "2026-12-05",
+        category_id: "cat-rent",
+        shares: [{ person_id: "p1", share_amount: 500, settled_at: settled }],
+      }),
+    ];
+
+    const metrics = computeDashboardMetrics(txs, CATEGORIES, refDate);
+
+    assert.equal(metrics.atAGlance.spent, 1070);
+    assert.equal(metrics.velocity.todaySpent, 1000);
+    assert.equal(metrics.spendingByCategory.length, 1);
+    assert.equal(metrics.spendingByCategory[0]?.amount, 1070);
+  });
+
   it("stops current month spendingPace at today's dayOfMonth and sorts categories descending", () => {
     const txs: TransactionRecord[] = [
       makeTx({ id: "1", kind: "expense", amount: 500, occurred_on: "2026-12-01", category_id: "cat-food" }),
