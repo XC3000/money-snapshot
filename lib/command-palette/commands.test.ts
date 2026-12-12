@@ -62,6 +62,7 @@ const PEOPLE: PersonRecord[] = [
     email: "rahul@example.com",
     archived: false,
     created_at: "2026-01-01T00:00:00Z",
+    linked_user_id: null,
   },
   {
     id: "p-ex",
@@ -69,6 +70,7 @@ const PEOPLE: PersonRecord[] = [
     email: null,
     archived: true,
     created_at: "2026-01-01T00:00:00Z",
+    linked_user_id: null,
   },
 ];
 

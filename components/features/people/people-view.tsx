@@ -7,6 +7,7 @@ import {
   ArchiveRestore,
   CheckCheck,
   ChevronRight,
+  Link2,
   Mail,
   Pencil,
   Plus,
@@ -20,6 +21,7 @@ import {
   toggleArchivePersonAction,
 } from "@/lib/actions/people";
 import { formatINR } from "@/lib/format/currency";
+import { extractErrorReason } from "@/lib/format/error";
 import type { PersonRecord, PersonSpendSummary } from "@/lib/types/finance";
 import { Button } from "@/components/ui/button";
 import { CountUp } from "@/components/ui/count-up";
@@ -29,6 +31,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
 import { PersonAvatar } from "./person-avatar";
 import { PersonForm } from "./person-form";
+import { SettleAllDialog, type SettleAllTarget } from "./settle-all-dialog";
 
 const EMPTY_SUMMARY: Omit<PersonSpendSummary, "person_id"> = {
   expense_count: 0,
@@ -46,6 +49,10 @@ export function PeopleView({
   const router = useRouter();
   const { people, upsertPersonLocal, removePersonLocal } = useQuickAdd();
   const [editing, setEditing] = useState<PersonRecord | "new" | null>(null);
+  const [settlingTarget, setSettlingTarget] = useState<SettleAllTarget | null>(
+    null,
+  );
+  const [isSettlingAll, setIsSettlingAll] = useState(false);
 
   const summaryById = useMemo(() => {
     const map = new Map<string, PersonSpendSummary>();
@@ -97,18 +104,28 @@ export function PeopleView({
     }
   }
 
-  async function settleAll(person: PersonRecord) {
-    const res = await settleAllForPersonAction(person.id);
-    if (!res.ok) {
-      toast.error(res.error ?? "Could not settle.");
-      return;
+  async function confirmSettleAll() {
+    if (!settlingTarget) return;
+    const person = settlingTarget.person;
+    setIsSettlingAll(true);
+    try {
+      const res = await settleAllForPersonAction(person.id);
+      if (!res.ok) {
+        toast.error(res.error ?? "Could not settle.");
+        return;
+      }
+      setSettlingTarget(null);
+      toast.success(
+        res.count
+          ? `Settled ${res.count} ${res.count === 1 ? "share" : "shares"} with ${person.name}`
+          : `Nothing outstanding with ${person.name}`,
+      );
+      router.refresh();
+    } catch (err) {
+      toast.error(extractErrorReason(err, "Could not settle."));
+    } finally {
+      setIsSettlingAll(false);
     }
-    toast.success(
-      res.count
-        ? `Settled ${res.count} ${res.count === 1 ? "share" : "shares"} with ${person.name}`
-        : `Nothing outstanding with ${person.name}`,
-    );
-    router.refresh();
   }
 
   return (
@@ -169,7 +186,12 @@ export function PeopleView({
               summary={summaryById.get(p.id)}
               onEdit={() => setEditing(p)}
               onDelete={() => remove(p)}
-              onSettleAll={() => settleAll(p)}
+              onSettleAll={() =>
+                setSettlingTarget({
+                  person: p,
+                  outstandingAmount: summaryById.get(p.id)?.outstanding ?? 0,
+                })
+              }
             />
           ))}
         </ul>
@@ -223,6 +245,13 @@ export function PeopleView({
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <SettleAllDialog
+        target={settlingTarget}
+        pending={isSettlingAll}
+        onCancel={() => setSettlingTarget(null)}
+        onConfirm={() => void confirmSettleAll()}
+      />
     </div>
   );
 }
@@ -257,6 +286,15 @@ function PersonCard({
                 className="size-3.5 text-muted-foreground"
                 aria-hidden="true"
               />
+              {person.linked_user_id ? (
+                <span
+                  className="ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-secondary-foreground"
+                  title="On Paisa: you're in each other's people"
+                >
+                  <Link2 className="size-2.5" aria-hidden="true" />
+                  On Paisa
+                </span>
+              ) : null}
             </span>
             <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
               {person.email ? (

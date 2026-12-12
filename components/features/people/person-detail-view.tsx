@@ -3,21 +3,24 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCheck, Mail, Receipt } from "lucide-react";
+import { ArrowLeft, CheckCheck, Link2, Mail, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import {
   settleAllForPersonAction,
   settleShareAction,
 } from "@/lib/actions/people";
 import { formatINR } from "@/lib/format/currency";
+import { extractErrorReason } from "@/lib/format/error";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
-import type { PersonRecord } from "@/lib/types/finance";
+import type { PersonRecord, SharedExpenseForMe } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CountUp } from "@/components/ui/count-up";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
 import { PersonAvatar } from "./person-avatar";
+import { SettleAllDialog } from "./settle-all-dialog";
+import { SharedWithMePanel } from "./shared-with-me-panel";
 
 export interface PersonExpenseRow {
   transaction_id: string;
@@ -42,25 +45,40 @@ function formatDay(iso: string) {
 export function PersonDetailView({
   person,
   rows: initialRows,
+  theirShares = [],
 }: {
   person: PersonRecord;
   rows: PersonExpenseRow[];
+  /** Expenses this (linked) person tagged me on. */
+  theirShares?: SharedExpenseForMe[];
 }) {
   const router = useRouter();
   const { categories, accounts } = useQuickAdd();
   const [rows, setRows] = useState(initialRows);
+  const [confirmSettleOpen, setConfirmSettleOpen] = useState(false);
+  const [isSettlingAll, setIsSettlingAll] = useState(false);
 
   const totals = useMemo(() => {
     let spent = 0;
     let share = 0;
     let outstanding = 0;
+    let pendingCount = 0;
     for (const r of rows) {
       spent += r.amount;
       share += r.share_amount;
-      if (!r.settled_at) outstanding += r.share_amount;
+      if (!r.settled_at) {
+        outstanding += r.share_amount;
+        pendingCount += 1;
+      }
     }
-    return { spent, share, outstanding };
+    return { spent, share, outstanding, pendingCount };
   }, [rows]);
+
+  const isLinked = Boolean(person.linked_user_id);
+  const youOwe = theirShares
+    .filter((r) => !r.settled_at)
+    .reduce((sum, r) => sum + r.share_amount, 0);
+  const net = totals.outstanding - youOwe;
 
   async function toggle(row: PersonExpenseRow, settled: boolean) {
     const prev = row.settled_at;
@@ -87,18 +105,27 @@ export function PersonDetailView({
     router.refresh();
   }
 
-  async function settleAll() {
+  async function confirmSettleAll() {
     const before = rows;
     const now = new Date().toISOString();
+    setIsSettlingAll(true);
     setRows((rs) => rs.map((r) => ({ ...r, settled_at: r.settled_at ?? now })));
-    const res = await settleAllForPersonAction(person.id);
-    if (!res.ok) {
+    try {
+      const res = await settleAllForPersonAction(person.id);
+      if (!res.ok) {
+        setRows(before);
+        toast.error(res.error ?? "Could not settle.");
+        return;
+      }
+      setConfirmSettleOpen(false);
+      toast.success(`All settled with ${person.name}`);
+      router.refresh();
+    } catch (err) {
       setRows(before);
-      toast.error(res.error ?? "Could not settle.");
-      return;
+      toast.error(extractErrorReason(err, "Could not settle."));
+    } finally {
+      setIsSettlingAll(false);
     }
-    toast.success(`All settled with ${person.name}`);
-    router.refresh();
   }
 
   return (
@@ -129,10 +156,20 @@ export function PersonDetailView({
               )}
               {person.archived ? " · Archived" : null}
             </span>
+            {isLinked ? (
+              <span className="inline-flex w-fit items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">
+                <Link2 className="size-3" aria-hidden="true" />
+                On Paisa · you&rsquo;re in each other&rsquo;s people
+              </span>
+            ) : null}
           </div>
         </div>
         {totals.outstanding > 0 ? (
-          <Button onClick={settleAll} size="lg" className="press rounded-full">
+          <Button
+            onClick={() => setConfirmSettleOpen(true)}
+            size="lg"
+            className="press rounded-full"
+          >
             <CheckCheck className="size-4" aria-hidden="true" />
             Settle all
           </Button>
@@ -154,18 +191,42 @@ export function PersonDetailView({
             className="font-heading text-2xl font-semibold"
           />
         </div>
-        <div
-          className="flex flex-col gap-1 rounded-2xl p-4"
-          style={{
-            background: "color-mix(in oklch, var(--income) 14%, transparent)",
-          }}
-        >
-          <span className="text-sm text-muted-foreground">Owes you</span>
-          <CountUp
-            value={totals.outstanding}
-            className="font-heading text-2xl font-semibold text-income"
-          />
-        </div>
+        {isLinked && youOwe > 0 ? (
+          <div
+            className="flex flex-col gap-1 rounded-2xl p-4"
+            style={{
+              background: `color-mix(in oklch, var(${net >= 0 ? "--income" : "--expense"}) 14%, transparent)`,
+            }}
+          >
+            <span className="text-sm text-muted-foreground">
+              {net >= 0 ? "Net: owes you" : "Net: you owe"}
+            </span>
+            <CountUp
+              value={Math.abs(net)}
+              className={cn(
+                "font-heading text-2xl font-semibold",
+                net >= 0 ? "text-income" : "text-expense",
+              )}
+            />
+            <span className="text-xs text-muted-foreground">
+              {formatINR(totals.outstanding)} owed to you −{" "}
+              {formatINR(youOwe)} you owe
+            </span>
+          </div>
+        ) : (
+          <div
+            className="flex flex-col gap-1 rounded-2xl p-4"
+            style={{
+              background: "color-mix(in oklch, var(--income) 14%, transparent)",
+            }}
+          >
+            <span className="text-sm text-muted-foreground">Owes you</span>
+            <CountUp
+              value={totals.outstanding}
+              className="font-heading text-2xl font-semibold text-income"
+            />
+          </div>
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -234,6 +295,28 @@ export function PersonDetailView({
           })}
         </ul>
       )}
+
+      {theirShares.length > 0 ? (
+        <SharedWithMePanel
+          rows={theirShares}
+          title={`${person.name} tagged you`}
+        />
+      ) : null}
+
+      <SettleAllDialog
+        target={
+          confirmSettleOpen
+            ? {
+                person,
+                outstandingAmount: totals.outstanding,
+                pendingCount: totals.pendingCount,
+              }
+            : null
+        }
+        pending={isSettlingAll}
+        onCancel={() => setConfirmSettleOpen(false)}
+        onConfirm={() => void confirmSettleAll()}
+      />
     </div>
   );
 }

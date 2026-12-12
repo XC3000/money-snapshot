@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { PersonRecord } from "@/lib/types/finance";
 import { savePersonSchema, type SavePersonInput } from "@/lib/validation/people";
 
-const PERSON_SELECT = "id, name, email, archived, created_at";
+const PERSON_SELECT = "id, name, email, archived, created_at, linked_user_id";
 
 export interface SavePersonResult {
   ok: boolean;
@@ -98,10 +98,18 @@ export async function savePersonAction(
     entityId: data.id,
     status: "succeeded",
     summary: `${parsed.data.id ? "Updated" : "Added"} person ${data.name}`,
-    details: { has_email: Boolean(data.email) },
+    details: {
+      has_email: Boolean(data.email),
+      linked: Boolean(data.linked_user_id),
+    },
   });
 
   invalidatePeople(user.id);
+  // The DB trigger also added (or linked) this user in the other person's
+  // list, so their cached people list must refetch too.
+  if (data.linked_user_id) {
+    updateTag(userTags.people(data.linked_user_id));
+  }
   return { ok: true, person: data as PersonRecord };
 }
 

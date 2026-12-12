@@ -9,6 +9,10 @@ import {
 } from "@/lib/data/finance-cache";
 import { getRequestNow } from "@/lib/data/request-time";
 import { getSharedWithMe } from "@/lib/data/shared-with-me";
+import {
+  mergeSettledSharedTransactions,
+  settledSharedToTransactions,
+} from "@/lib/analytics/shared-spend";
 import { SharedWithMePanel } from "@/components/features/people/shared-with-me-panel";
 import { DashboardSplitCard } from "@/components/features/dashboard/dashboard-split-card";
 import { IncomeVsExpenseCard } from "@/components/features/dashboard/income-vs-expense-card";
@@ -65,8 +69,18 @@ async function DashboardOverview() {
   );
 
   const { displayName, categories } = shellData;
-  const metrics = computeDashboardMetrics(windowTransactions, categories, now);
-  const recentTransactions = windowTransactions.slice(0, 8);
+  const settledShared = settledSharedToTransactions(sharedRows, categories);
+  const effectiveWindowTransactions = mergeSettledSharedTransactions(
+    windowTransactions,
+    settledShared,
+    { fromIso: sixMonthsStartIso },
+  );
+  const metrics = computeDashboardMetrics(
+    effectiveWindowTransactions,
+    categories,
+    now,
+  );
+  const recentTransactions = effectiveWindowTransactions.slice(0, 8);
 
   const firstName =
     displayName?.split(" ")[0] || session.email?.split("@")[0] || "friend";

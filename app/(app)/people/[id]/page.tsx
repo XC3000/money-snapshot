@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireAuthSession } from "@/lib/supabase/auth-context";
 import { createClient } from "@/lib/supabase/server";
+import { getSharedWithMe } from "@/lib/data/shared-with-me";
 import {
   PersonDetailView,
   type PersonExpenseRow,
@@ -33,7 +34,7 @@ async function PersonData({ params }: { params: Promise<{ id: string }> }) {
   const [personRes, sharesRes] = await Promise.all([
     supabase
       .from("people")
-      .select("id, name, email, archived, created_at")
+      .select("id, name, email, archived, created_at, linked_user_id")
       .eq("id", id)
       .eq("user_id", session.userId)
       .maybeSingle(),
@@ -62,8 +63,17 @@ async function PersonData({ params }: { params: Promise<{ id: string }> }) {
     }))
     .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on));
 
+  const person = personRes.data as PersonRecord;
+  // For a linked person, also show the expenses *they* tagged me on, so the
+  // page can show one two-way balance.
+  const theirShares = person.linked_user_id
+    ? (await getSharedWithMe()).filter(
+        (r) => r.owner_id === person.linked_user_id,
+      )
+    : [];
+
   return (
-    <PersonDetailView person={personRes.data as PersonRecord} rows={rows} />
+    <PersonDetailView person={person} rows={rows} theirShares={theirShares} />
   );
 }
 

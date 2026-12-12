@@ -25,6 +25,14 @@ export function SharedWithMePanel({
   const youOwe = rows
     .filter((r) => !r.settled_at)
     .reduce((sum, r) => sum + r.share_amount, 0);
+  const settledCount = rows.filter((r) => Boolean(r.settled_at)).length;
+  const unsettledCount = rows.length - settledCount;
+  const helperText =
+    settledCount > 0 && unsettledCount > 0
+      ? "Unsettled aren't in totals · Settled are debited as paid"
+      : settledCount > 0
+        ? "Settled shares are debited in your expenses"
+        : "Not counted in your totals until settled";
   const visible = limit ? rows.slice(0, limit) : rows;
 
   return (
@@ -43,7 +51,7 @@ export function SharedWithMePanel({
           <div className="flex flex-col">
             <h2 className="font-heading text-sm font-semibold">{title}</h2>
             <span className="text-xs text-muted-foreground">
-              Not counted in your totals
+              {helperText}
             </span>
           </div>
         </div>
@@ -61,39 +69,48 @@ export function SharedWithMePanel({
       </div>
 
       <ul className="flex flex-col divide-y divide-border">
-        {visible.map((r) => (
-          <li key={r.share_id} className="flex items-center gap-3 py-2">
-            <PersonAvatar name={r.owner_name} size="sm" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-sm font-medium">
-                {r.title || r.category_name || "Expense"}
-              </span>
-              <span className="truncate text-xs text-muted-foreground">
-                {r.owner_name} ·{" "}
-                {new Date(`${r.occurred_on}T00:00:00`).toLocaleDateString(
-                  "en-IN",
-                  { day: "numeric", month: "short" },
-                )}{" "}
-                · total {formatINR(r.total_amount)}
-              </span>
-            </div>
-            <div className="flex flex-col items-end">
-              <span
-                className={cn(
-                  "num text-sm font-semibold tabular-nums",
-                  r.settled_at
-                    ? "text-muted-foreground line-through"
-                    : "text-expense",
-                )}
-              >
-                {formatINR(r.share_amount)}
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                {r.settled_at ? "Settled" : "Your share"}
-              </span>
-            </div>
-          </li>
-        ))}
+        {visible.map((r) => {
+          const settledDate = r.settled_at
+            ? new Date(r.settled_at).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+              })
+            : null;
+          const origDate = new Date(`${r.occurred_on}T00:00:00`).toLocaleDateString(
+            "en-IN",
+            { day: "numeric", month: "short" },
+          );
+          return (
+            <li key={r.share_id} className="flex items-center gap-3 py-2">
+              <PersonAvatar name={r.owner_name} size="sm" />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">
+                    {r.title || r.category_name || "Expense"}
+                  </span>
+                  {r.settled_at ? (
+                    <span className="shrink-0 rounded-full bg-expense/12 px-2 py-0.5 text-[10px] font-semibold text-expense">
+                      Settled by {r.owner_name}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="truncate text-xs text-muted-foreground">
+                  {r.settled_at
+                    ? `Added by ${r.owner_name} · Paid ${settledDate} · Expense ${origDate} (total ${formatINR(r.total_amount)})`
+                    : `Added by ${r.owner_name} · ${origDate} · total ${formatINR(r.total_amount)}`}
+                </span>
+              </div>
+              <div className="flex flex-col items-end">
+                <span className="num text-sm font-semibold text-expense tabular-nums">
+                  {formatINR(r.share_amount)}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {r.settled_at ? "Paid · Debited" : "Your share"}
+                </span>
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       {limit && rows.length > limit ? (

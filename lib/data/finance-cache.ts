@@ -236,7 +236,7 @@ export async function getCachedPeople(
   const supabase = createCachedSupabaseClient(accessToken);
   const { data, error } = await supabase
     .from("people")
-    .select("id, name, email, archived, created_at")
+    .select("id, name, email, archived, created_at, linked_user_id")
     .eq("user_id", userId)
     .order("name", { ascending: true });
 

@@ -28,6 +28,15 @@ export interface CategoryRecord {
   is_default: boolean;
 }
 
+export interface SharedSettlementMeta {
+  share_id: string;
+  owner_name: string;
+  category_name: string | null;
+  original_occurred_on: string;
+  original_total_amount: number;
+  settled_at: string;
+}
+
 export interface TransactionRecord {
   id: string;
   account_id: string;
@@ -41,6 +50,8 @@ export interface TransactionRecord {
   created_at: string;
   /** People tagged on this expense with their custom share ("owes me"). */
   shares?: TransactionShare[];
+  /** Present on read-only expenses auto-debited from another user's settled share. */
+  shared_settlement?: SharedSettlementMeta;
 }
 
 export interface PersonRecord {
@@ -49,6 +60,8 @@ export interface PersonRecord {
   email: string | null;
   archived: boolean;
   created_at: string;
+  /** Set when the email belongs to another Paisa user; links both sides. */
+  linked_user_id: string | null;
 }
 
 export interface TransactionShare {
@@ -68,6 +81,7 @@ export interface PersonSpendSummary {
 
 export interface SharedExpenseForMe {
   share_id: string;
+  owner_id: string;
   owner_name: string;
   title: string | null;
   occurred_on: string;

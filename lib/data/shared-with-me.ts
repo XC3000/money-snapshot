@@ -17,6 +17,7 @@ export async function getSharedWithMe(): Promise<SharedExpenseForMe[]> {
   }
   return (data as Record<string, unknown>[]).map((r) => ({
     share_id: String(r.share_id),
+    owner_id: String(r.owner_id ?? ""),
     owner_name: String(r.owner_name ?? "Someone"),
     title: (r.title as string | null) ?? null,
     occurred_on: String(r.occurred_on),

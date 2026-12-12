@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeftRight, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Trash2, Users } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -55,34 +56,50 @@ export function TransactionListRow({
   const account = accounts.find((a) => a.id === tx.account_id);
   const toAccount = accounts.find((a) => a.id === tx.transfer_account_id);
 
+  const sharedMeta = tx.shared_settlement;
   const Icon =
     tx.kind === "transfer"
       ? ArrowLeftRight
-      : getCategoryIcon(category?.icon);
+      : sharedMeta && !category
+        ? Users
+        : getCategoryIcon(category?.icon);
   const color =
     tx.kind === "transfer"
       ? "var(--chart-4)"
-      : resolveCategoryColor(
-          category?.color,
-          category?.icon,
-          Math.max(0, categoryIndex),
-        );
+      : sharedMeta && !category
+        ? "var(--expense)"
+        : resolveCategoryColor(
+            category?.color,
+            category?.icon,
+            Math.max(0, categoryIndex),
+          );
 
   const categoryLabel =
     tx.kind === "transfer"
       ? "Transfer"
-      : (category?.name ?? "Uncategorised");
+      : (category?.name ?? sharedMeta?.category_name ?? "Uncategorised");
   const title = tx.title || categoryLabel;
-  const accountText =
-    tx.kind === "transfer"
+  const accountText = sharedMeta
+    ? `Paid to ${sharedMeta.owner_name}`
+    : tx.kind === "transfer"
       ? `${account?.name ?? "Account"} → ${toAccount?.name ?? "Account"}`
       : (account?.name ?? "Account");
   const dateLabel = new Date(`${tx.occurred_on}T00:00:00`).toLocaleDateString(
     "en-IN",
     { day: "numeric", month: "short" },
   );
+  const origDateLabel = sharedMeta
+    ? new Date(`${sharedMeta.original_occurred_on}T00:00:00`).toLocaleDateString(
+        "en-IN",
+        { day: "numeric", month: "short" },
+      )
+    : null;
   const isSyncing = tx.id.startsWith("temp-");
-  const subtitle = showDate ? `${dateLabel} · ${accountText}` : accountText;
+  const subtitle = sharedMeta
+    ? `Added by ${sharedMeta.owner_name} · Paid towards ${sharedMeta.owner_name} · ${origDateLabel} total ${formatINR(sharedMeta.original_total_amount)}`
+    : showDate
+      ? `${dateLabel} · ${accountText}`
+      : accountText;
 
   function handleDelete() {
     requestDeleteTransaction(tx);
@@ -109,10 +126,15 @@ export function TransactionListRow({
   const titleAndAmount = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium text-foreground">
             {title}
           </span>
+          {sharedMeta ? (
+            <span className="shrink-0 rounded-full bg-expense/12 px-2 py-0.5 text-[10px] font-semibold text-expense">
+              Settled by {sharedMeta.owner_name}
+            </span>
+          ) : null}
           {isSyncing ? (
             <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
               Syncing
@@ -191,6 +213,13 @@ export function TransactionListRow({
         >
           {formatINR(tx.amount)} total · {formatINR(settled)} settled
         </span>
+      ) : sharedMeta ? (
+        <span
+          className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
+          title={`Marked settled by ${sharedMeta.owner_name}; debited from your expenses`}
+        >
+          Paid · Debited
+        </span>
       ) : null}
       </span>
     </>
@@ -215,7 +244,16 @@ export function TransactionListRow({
       transition={VAULT_REDUCED_TRANSITION}
       className="group flex items-center gap-1"
     >
-      {tx.kind === "transfer" ? (
+      {sharedMeta ? (
+        <Link
+          href="/shared"
+          prefetch={true}
+          className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:gap-3"
+        >
+          <span className="w-24 shrink-0 sm:w-32 md:w-36">{categoryChip}</span>
+          {titleAndAmount}
+        </Link>
+      ) : tx.kind === "transfer" ? (
         <button
           type="button"
           disabled={isSyncing}
@@ -273,7 +311,7 @@ export function TransactionListRow({
         </>
       )}
 
-      {showDelete ? (
+      {showDelete && !sharedMeta ? (
         <button
           type="button"
           onClick={handleDelete}

@@ -5,9 +5,16 @@ import {
 import { Suspense } from "react";
 import { formatLocalDateISO } from "@/lib/analytics/dashboard";
 import { parseMonthParam } from "@/lib/analytics/month";
-import { getCachedTransactionsMonth } from "@/lib/data/finance-cache";
+import {
+  getCachedShellData,
+  getCachedTransactionsMonth,
+} from "@/lib/data/finance-cache";
 import { getRequestNow } from "@/lib/data/request-time";
 import { getSharedWithMe } from "@/lib/data/shared-with-me";
+import {
+  mergeSettledSharedTransactions,
+  settledSharedToTransactions,
+} from "@/lib/analytics/shared-spend";
 import { SharedWithMePanel } from "@/components/features/people/shared-with-me-panel";
 import { requireAuthSession } from "@/lib/supabase/auth-context";
 import { createClient } from "@/lib/supabase/server";
@@ -41,6 +48,14 @@ async function TransactionsData({
     getRequestNow(),
     getSharedWithMe(),
   ]);
+  const shellData = await getCachedShellData(
+    session.userId,
+    session.accessToken,
+  );
+  const settledShared = settledSharedToTransactions(
+    sharedRows,
+    shellData.categories,
+  );
   const currentPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const isAllTime =
     params.scope === "all" ||
@@ -65,11 +80,19 @@ async function TransactionsData({
     ) : null;
 
   if (!isAllTime) {
-    const transactions = await getCachedTransactionsMonth(
+    const ownedTransactions = await getCachedTransactionsMonth(
       session.userId,
       session.accessToken,
       monthContext.monthStartISO,
       monthContext.monthEndISO,
+    );
+    const transactions = mergeSettledSharedTransactions(
+      ownedTransactions,
+      settledShared,
+      {
+        fromIso: monthContext.monthStartISO,
+        toIso: monthContext.monthEndISO,
+      },
     );
 
     return (
@@ -141,14 +164,34 @@ async function TransactionsData({
   const toIdx = fromIdx + PAGE_SIZE - 1;
   const { data, count } = await query.range(fromIdx, toIdx);
 
-  const transactions: TransactionRecord[] = (data ?? []).map(
+  const ownedTransactions: TransactionRecord[] = (data ?? []).map(
     normalizeTransactionRow,
   );
+
+  const filterOpts = {
+    fromIso: params.from,
+    toIso: params.to,
+    type: params.type,
+    accountId: params.account,
+    categoryId: params.category,
+    personId: params.person,
+    query: params.q,
+  };
+  const matchingSharedCount =
+    mergeSettledSharedTransactions([], settledShared, filterOpts).length;
+  const transactions =
+    currentPage === 1
+      ? mergeSettledSharedTransactions(
+          ownedTransactions,
+          settledShared,
+          filterOpts,
+        )
+      : ownedTransactions;
 
   return (
     <TransactionsView
       initialTransactions={transactions}
-      totalCount={count ?? transactions.length}
+      totalCount={(count ?? ownedTransactions.length) + matchingSharedCount}
       currentPage={currentPage}
       pageSize={PAGE_SIZE}
       monthContext={monthContext}

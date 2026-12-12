@@ -48,8 +48,15 @@ export function PersonForm({
         setError(res.error ?? "Could not save person.");
         return;
       }
+      const linkedNow =
+        Boolean(res.person.linked_user_id) && !person?.linked_user_id;
       toast.success(
         person ? `${res.person.name} updated` : `${res.person.name} added`,
+        linkedNow
+          ? {
+              description: `${res.person.name} is on Paisa — you've been added to their people too.`,
+            }
+          : undefined,
       );
       onSaved(res.person);
     } catch {

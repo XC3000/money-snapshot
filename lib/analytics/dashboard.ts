@@ -181,7 +181,11 @@ export function computeDashboardMetrics(
           );
         }
 
-        const catKey = tx.category_id ?? "__uncategorised__";
+        const catKey =
+          tx.category_id ??
+          (tx.shared_settlement?.category_name
+            ? `__shared__:${tx.shared_settlement.category_name}`
+            : "__uncategorised__");
         categoryTotals.set(
           catKey,
           roundCurrency((categoryTotals.get(catKey) ?? 0) + amount),
@@ -227,14 +231,15 @@ export function computeDashboardMetrics(
     .filter(([, amount]) => amount > 0)
     .map(([catKey, amount], fallbackIdx) => {
       const entry = categoryMap.get(catKey);
+      const isSharedFallback = catKey.startsWith("__shared__:");
       return {
         categoryId: catKey,
-        name: entry?.cat.name ?? "Uncategorised",
+        name: entry?.cat.name ?? (isSharedFallback ? catKey.slice("__shared__:".length) : "Uncategorised"),
         amount,
         percentage:
           monthSpent > 0 ? Math.round((amount / monthSpent) * 1000) / 10 : 0,
         color: entry?.cat.color ?? null,
-        icon: entry?.cat.icon ?? "tag",
+        icon: entry?.cat.icon ?? (isSharedFallback ? "users" : "tag"),
         paletteIndex: entry ? entry.idx : fallbackIdx,
       };
     })

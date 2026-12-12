@@ -185,7 +185,11 @@ export function computeMonthViewMetrics(
         spent = roundCurrency(spent + amount);
         monthExpenses.push(tx);
 
-        const catKey = tx.category_id ?? "__uncategorised__";
+        const catKey =
+          tx.category_id ??
+          (tx.shared_settlement?.category_name
+            ? `__shared__:${tx.shared_settlement.category_name}`
+            : "__uncategorised__");
         currentCatTotals.set(
           catKey,
           roundCurrency((currentCatTotals.get(catKey) ?? 0) + amount),
@@ -209,7 +213,11 @@ export function computeMonthViewMetrics(
         }
       }
     } else if (txMonthKey === context.prevMonthKey && tx.kind === "expense") {
-      const catKey = tx.category_id ?? "__uncategorised__";
+      const catKey =
+        tx.category_id ??
+        (tx.shared_settlement?.category_name
+          ? `__shared__:${tx.shared_settlement.category_name}`
+          : "__uncategorised__");
       prevCatTotals.set(
         catKey,
         roundCurrency((prevCatTotals.get(catKey) ?? 0) + amount),
@@ -246,6 +254,7 @@ export function computeMonthViewMetrics(
     .filter(([, amount]) => amount > 0)
     .map(([catKey, amount], fallbackIdx) => {
       const entry = categoryMap.get(catKey);
+      const isSharedFallback = catKey.startsWith("__shared__:");
       const prevAmount = prevCatTotals.get(catKey) ?? 0;
       const momDeltaPct =
         prevAmount > 0
@@ -254,8 +263,12 @@ export function computeMonthViewMetrics(
 
       return {
         categoryId: catKey,
-        name: entry?.cat.name ?? "Uncategorised",
-        icon: entry?.cat.icon ?? "tag",
+        name:
+          entry?.cat.name ??
+          (isSharedFallback
+            ? catKey.slice("__shared__:".length)
+            : "Uncategorised"),
+        icon: entry?.cat.icon ?? (isSharedFallback ? "users" : "tag"),
         color: entry?.cat.color ?? null,
         paletteIndex: entry ? entry.idx : fallbackIdx,
         amount,

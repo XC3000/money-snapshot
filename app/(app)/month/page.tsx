@@ -5,6 +5,11 @@ import {
   getCachedShellData,
 } from "@/lib/data/finance-cache";
 import { getRequestNow } from "@/lib/data/request-time";
+import { getSharedWithMe } from "@/lib/data/shared-with-me";
+import {
+  mergeSettledSharedTransactions,
+  settledSharedToTransactions,
+} from "@/lib/analytics/shared-spend";
 import { MonthView } from "@/components/features/month/month-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatLocalDateISO } from "@/lib/analytics/dashboard";
@@ -25,7 +30,7 @@ async function MonthOverview({
   const todayIso = formatLocalDateISO(now);
   const monthContext = parseMonthParam(params.month, now);
 
-  const [shellData, transactions] = await Promise.all([
+  const [shellData, ownedTransactions, sharedRows] = await Promise.all([
     getCachedShellData(session.userId, session.accessToken),
     getCachedMonthTransactions(
       session.userId,
@@ -33,7 +38,17 @@ async function MonthOverview({
       monthContext.prevMonthStartISO,
       monthContext.monthEndISO,
     ),
+    getSharedWithMe(),
   ]);
+
+  const transactions = mergeSettledSharedTransactions(
+    ownedTransactions,
+    settledSharedToTransactions(sharedRows, shellData.categories),
+    {
+      fromIso: monthContext.prevMonthStartISO,
+      toIso: monthContext.monthEndISO,
+    },
+  );
 
   return (
     <MonthView
