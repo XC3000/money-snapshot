@@ -41,7 +41,7 @@ export function ChartTooltipCard({
   rows: Array<{ label: string; value: string; color?: string }>;
 }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg">
+    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground inset-shadow-edge shadow-lg dark:shadow-black/40">
       <span className="font-medium text-foreground">{title}</span>
       <div className="flex flex-col gap-1">
         {rows.map((row) => (

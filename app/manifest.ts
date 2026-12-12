@@ -10,8 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",
-    background_color: "#f9fafc",
-    theme_color: "#4f49df",
+    background_color: "#fafafa",
+    theme_color: "#067e3f",
     share_target: {
       action: "/import",
       // POST keeps shared bank SMS out of URLs; public/sw.js handles it.

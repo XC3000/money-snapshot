@@ -252,7 +252,7 @@ export const SmartInput = forwardRef<SmartInputHandle, SmartInputProps>(
             id={LISTBOX_ID}
             role="listbox"
             aria-label={active?.trigger === "@" ? "Accounts" : "Categories"}
-            className="absolute top-full right-0 left-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+            className="absolute top-full right-0 left-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground inset-shadow-edge shadow-lg dark:shadow-black/40"
           >
             <p className="flex items-center gap-1.5 px-2 pt-1 pb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
               {active?.trigger === "@" ? (

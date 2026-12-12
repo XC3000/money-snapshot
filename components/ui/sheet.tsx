@@ -53,7 +53,7 @@ function SheetContent({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={VAULT_REDUCED_TRANSITION}
-                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs"
+                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs dark:bg-black/60"
               />
             }
           />
@@ -68,8 +68,8 @@ function SheetContent({
                 }
                 className={cn(
                   side === "bottom"
-                    ? "fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-3xl border-t border-border bg-card p-6 pb-8 text-card-foreground shadow-xl outline-none"
-                    : "fixed inset-y-0 right-0 z-50 flex w-[80%] flex-col rounded-l-2xl border-l border-border bg-card text-card-foreground shadow-2xl outline-none sm:w-full sm:max-w-md sm:rounded-none",
+                    ? "fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-3xl border-t border-border bg-card p-6 pb-8 text-card-foreground inset-shadow-edge shadow-xl dark:shadow-black/50 outline-none"
+                    : "fixed inset-y-0 right-0 z-50 flex w-[80%] flex-col rounded-l-2xl border-l border-border bg-card text-card-foreground shadow-2xl dark:shadow-black/50 outline-none sm:w-full sm:max-w-md sm:rounded-none",
                   className,
                 )}
               />

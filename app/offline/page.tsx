@@ -36,7 +36,7 @@ export default function OfflinePage() {
           <OfflineRetryButton />
           <Link
             href="/dashboard"
-            className="press inline-flex h-11 items-center justify-center rounded-xl border border-border bg-background px-5 text-sm font-medium text-foreground hover:bg-muted"
+            className="press inline-flex h-11 items-center justify-center rounded-xl border border-border bg-background px-5 text-sm font-medium text-foreground hover:bg-muted dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
           >
             Open dashboard
           </Link>

@@ -481,13 +481,13 @@ export function resolveCategoryColor(
   _icon?: string | null,
   index = 0,
 ): string {
-  if (
-    color &&
-    (color.startsWith("var(") ||
-      color.startsWith("oklch(") ||
-      /^#[0-9a-f]{6}$/i.test(color))
-  ) {
+  if (color && color.startsWith("var(")) {
     return color;
+  }
+  if (color && (color.startsWith("oklch(") || /^#[0-9a-f]{6}$/i.test(color))) {
+    // User-picked colours are often dark (e.g. #0E6B53) and vanish on dark
+    // surfaces. --cat-lift is 0% in light and mixes toward white in dark.
+    return `color-mix(in oklch, ${color}, white var(--cat-lift))`;
   }
   return CATEGORY_PALETTE[index % CATEGORY_PALETTE.length];
 }

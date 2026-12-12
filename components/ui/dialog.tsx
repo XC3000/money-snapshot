@@ -43,7 +43,7 @@ function DialogContent({
                 exit={{ opacity: 0 }}
                 transition={VAULT_REDUCED_TRANSITION}
                 className={cn(
-                  "fixed inset-0 bg-black/40 backdrop-blur-xs",
+                  "fixed inset-0 bg-black/40 backdrop-blur-xs dark:bg-black/60",
                   zClass,
                 )}
               />
@@ -73,7 +73,7 @@ function DialogContent({
                     : VAULT_SHEET_SPRING
                 }
                 className={cn(
-                  "fixed top-1/2 left-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-xl outline-none",
+                  "fixed top-1/2 left-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-card p-6 text-card-foreground inset-shadow-edge shadow-xl dark:shadow-black/50 outline-none",
                   zClass,
                   className,
                 )}

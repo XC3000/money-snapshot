@@ -190,7 +190,7 @@ export function PeopleSharePicker({
         {showList ? (
           <ul
             role="listbox"
-            className="absolute inset-x-0 top-full z-20 mt-1 flex max-h-64 flex-col overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
+            className="absolute inset-x-0 top-full z-20 mt-1 flex max-h-64 flex-col overflow-y-auto rounded-xl border border-border bg-popover p-1 inset-shadow-edge shadow-lg dark:shadow-black/40"
           >
             {suggestions.map((p) => (
               <li key={p.id}>

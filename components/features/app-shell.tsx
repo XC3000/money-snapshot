@@ -297,7 +297,7 @@ function ShellInner({
         onClick={() => openQuickExpense()}
         aria-label="Quick add expense"
         title="Quick add expense"
-        className="press fixed right-5 bottom-[10.25rem] z-40 flex size-12 items-center justify-center rounded-2xl border border-border bg-card text-expense shadow-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
+        className="press fixed right-5 bottom-[10.25rem] z-40 flex size-12 items-center justify-center rounded-2xl border border-border bg-card text-expense inset-shadow-edge shadow-lg dark:shadow-black/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none lg:hidden"
       >
         <Zap className="size-5" aria-hidden="true" />
       </button>

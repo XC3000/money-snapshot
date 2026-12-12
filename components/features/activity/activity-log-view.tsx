@@ -444,7 +444,7 @@ export function ActivityLogView({
                       className={cn(
                         "mt-2 rounded-lg px-2.5 py-1.5 text-xs",
                         failure.isPartialWarning
-                          ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          ? "bg-warn/10 text-gold-foreground dark:text-warn"
                           : "bg-destructive/10 text-destructive",
                       )}
                     >
