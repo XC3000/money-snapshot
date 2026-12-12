@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { logFailedMutationAction } from "@/lib/actions/activity";
 import { saveTransactionAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { resolveCategoryColor } from "@/lib/format/icons";
 import { describeDate, formatLocalISODate } from "@/lib/parsers/natural-date";
 import {
@@ -346,12 +347,20 @@ function QuickExpenseForm({
           status: "succeeded",
           entityId: result.transaction.id,
         });
-      } catch {
+      } catch (err) {
         emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
-        const msg = "Something went wrong while saving in the background.";
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while saving.",
+        );
+        const errorDetails = {
+          ...extractErrorDetails(err),
+          stage: "client_catch",
+        };
         resolveOptimisticActivity(activityKey, {
           status: "failed",
           errorMessage: msg,
+          errorDetails,
         });
         void logFailedMutationAction({
           entityType: "transaction",
@@ -361,6 +370,7 @@ function QuickExpenseForm({
             amount: optimisticTx.amount,
             kind: "expense",
             occurred_on: optimisticTx.occurred_on,
+            ...errorDetails,
           },
         });
         toast.error(`${msg} Changes were reverted.`);

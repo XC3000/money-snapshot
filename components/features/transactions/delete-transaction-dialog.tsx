@@ -8,6 +8,7 @@ import {
   restoreTransactionAction,
 } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -99,23 +100,35 @@ export function GlobalDeleteTransactionDialog() {
           entityId: deletedTx.id,
         });
         return true;
-      } catch {
+      } catch (err) {
         emitTransactionEvent({
           type: "restore",
           tempId: deletedTx.id,
           transaction: deletedTx,
         });
-        const msg = "Something went wrong while deleting in the background.";
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while deleting.",
+        );
+        const errorDetails = {
+          ...extractErrorDetails(err),
+          stage: "client_catch",
+        };
         resolveOptimisticActivity(activityKey, {
           status: "failed",
           errorMessage: msg,
+          errorDetails,
         });
         void logFailedMutationAction({
           entityType: "transaction",
           entityId: deletedTx.id,
           summary: `Failed to delete ${kindWord} ${formatINR(deletedTx.amount)}${summaryLabel}`,
           errorMessage: msg,
-          details: { amount: deletedTx.amount, occurred_on: deletedTx.occurred_on },
+          details: {
+            amount: deletedTx.amount,
+            occurred_on: deletedTx.occurred_on,
+            ...errorDetails,
+          },
         });
         toast.error(`${msg} Entry was restored.`);
         return false;
@@ -139,23 +152,52 @@ export function GlobalDeleteTransactionDialog() {
               entityId: deletedTx.id,
               summary: `Restored ${kindWord} ${formatINR(deletedTx.amount)}${summaryLabel}`,
             });
-            const restored = await restoreTransactionAction(deletedTx);
-            if (restored.ok && restored.transaction) {
-              emitTransactionEvent({
-                type: "restore",
-                transaction: restored.transaction,
-              });
-              resolveOptimisticActivity(restoreKey, {
-                status: "succeeded",
-                entityId: restored.transaction.id,
-              });
-              toast.success("Transaction restored");
-            } else {
+            try {
+              const restored = await restoreTransactionAction(deletedTx);
+              if (restored.ok && restored.transaction) {
+                emitTransactionEvent({
+                  type: "restore",
+                  transaction: restored.transaction,
+                });
+                resolveOptimisticActivity(restoreKey, {
+                  status: "succeeded",
+                  entityId: restored.transaction.id,
+                });
+                toast.success("Transaction restored");
+              } else {
+                emitTransactionEvent({ type: "delete", transaction: deletedTx });
+                const msg = restored.error ?? "Could not restore transaction.";
+                resolveOptimisticActivity(restoreKey, {
+                  status: "failed",
+                  errorMessage: msg,
+                });
+                toast.error(msg);
+              }
+            } catch (err) {
               emitTransactionEvent({ type: "delete", transaction: deletedTx });
-              const msg = restored.error ?? "Could not restore transaction.";
+              const msg = extractErrorReason(
+                err,
+                "Unexpected network or server failure while restoring.",
+              );
+              const errorDetails = {
+                ...extractErrorDetails(err),
+                stage: "client_catch",
+              };
               resolveOptimisticActivity(restoreKey, {
                 status: "failed",
                 errorMessage: msg,
+                errorDetails,
+              });
+              void logFailedMutationAction({
+                entityType: "transaction",
+                entityId: deletedTx.id,
+                summary: `Failed to restore ${kindWord} ${formatINR(deletedTx.amount)}${summaryLabel}`,
+                errorMessage: msg,
+                details: {
+                  amount: deletedTx.amount,
+                  occurred_on: deletedTx.occurred_on,
+                  ...errorDetails,
+                },
               });
               toast.error(msg);
             }

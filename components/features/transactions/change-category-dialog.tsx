@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { logFailedMutationAction } from "@/lib/actions/activity";
 import { updateTransactionCategoryAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -107,23 +108,32 @@ export function GlobalChangeCategoryDialog() {
           status: "succeeded",
           entityId: res.transaction.id,
         });
-      } catch {
+      } catch (err) {
         emitTransactionEvent({
           type: "rollback",
           tempId: transaction.id,
           transaction: optimisticTx,
           previousTransaction: transaction,
         });
-        const msg = "Something went wrong while updating tag in background.";
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while updating category tag.",
+        );
+        const errorDetails = {
+          ...extractErrorDetails(err),
+          stage: "client_catch",
+        };
         resolveOptimisticActivity(activityKey, {
           status: "failed",
           errorMessage: msg,
+          errorDetails,
         });
         void logFailedMutationAction({
           entityType: "transaction",
           entityId: transaction.id,
           summary: `Failed tag change on ${formatINR(transaction.amount)} → ${targetName}`,
           errorMessage: msg,
+          details: errorDetails,
         });
         toast.error(`${msg} Tag was reverted.`);
       }

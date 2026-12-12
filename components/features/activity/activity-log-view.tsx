@@ -93,6 +93,90 @@ function actionMeta(action: string, status: ActivityLogStatus) {
   };
 }
 
+const LEGACY_GENERIC_ERRORS = new Set([
+  "Something went wrong while saving in the background.",
+  "Something went wrong while updating tag in background.",
+  "Something went wrong while deleting in the background.",
+  "Something went wrong importing alerts in the background.",
+]);
+
+const STAGE_LABELS: Record<string, string> = {
+  category_resolution: "Category lookup",
+  db_insert: "Database insert",
+  db_update: "Database update",
+  db_delete: "Database delete",
+  db_restore: "Database restore",
+  fetch_existing: "Record lookup",
+  shares_rpc: "People share tagging",
+  client_catch: "Background request",
+  server_exception: "Server action",
+};
+
+function pickNonEmptyString(val: unknown): string | null {
+  return typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+}
+
+function getFailureInfo(entry: ActivityLogRecord): {
+  reason: string | null;
+  meta: string[];
+  isLegacyGeneric: boolean;
+  isPartialWarning: boolean;
+} {
+  const details = entry.details ?? {};
+  const primary =
+    pickNonEmptyString(details.error) ??
+    pickNonEmptyString(details.reason) ??
+    pickNonEmptyString(details.message);
+  const sharesError = pickNonEmptyString(details.shares_error);
+
+  const meta: string[] = [];
+  const stage = pickNonEmptyString(details.stage);
+  if (stage) {
+    meta.push(STAGE_LABELS[stage] ?? stage);
+  }
+  if (details.online === false) {
+    meta.push("Offline");
+  }
+  const code = pickNonEmptyString(details.code);
+  if (code && (!primary || !primary.includes(code))) {
+    meta.push(`code ${code}`);
+  }
+  const digest = pickNonEmptyString(details.digest);
+  if (digest && (!primary || !primary.includes(digest))) {
+    meta.push(`ref ${digest}`);
+  }
+  const hint = pickNonEmptyString(details.hint);
+  if (hint && (!primary || !primary.includes(hint))) {
+    meta.push(hint);
+  }
+
+  if (entry.status === "failed") {
+    const reason = primary ?? sharesError ?? "No error details were recorded for this failure.";
+    return {
+      reason,
+      meta,
+      isLegacyGeneric: primary ? LEGACY_GENERIC_ERRORS.has(primary) : false,
+      isPartialWarning: false,
+    };
+  }
+
+  if (sharesError) {
+    return {
+      reason: `Tagging people failed: ${sharesError}`,
+      meta,
+      isLegacyGeneric: false,
+      isPartialWarning: true,
+    };
+  }
+
+  return {
+    reason: null,
+    meta: [],
+    isLegacyGeneric: false,
+    isPartialWarning: false,
+  };
+}
+
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -148,14 +232,13 @@ export function ActivityLogView({
         return false;
       }
       if (q) {
-        const errorText =
-          typeof item.details?.error === "string" ? item.details.error : "";
+        const failure = getFailureInfo(item);
         const occurredOn =
           typeof item.details?.occurred_on === "string"
             ? item.details.occurred_on
             : "";
         if (
-          !`${item.summary} ${item.action} ${item.entity_type} ${errorText} ${occurredOn}`
+          !`${item.summary} ${item.action} ${item.entity_type} ${failure.reason ?? ""} ${failure.meta.join(" ")} ${occurredOn}`
             .toLowerCase()
             .includes(q)
         ) {
@@ -293,10 +376,7 @@ export function ActivityLogView({
           {filtered.map((entry) => {
             const meta = actionMeta(entry.action, entry.status);
             const Icon = meta.icon;
-            const errorText =
-              typeof entry.details?.error === "string"
-                ? entry.details.error
-                : null;
+            const failure = getFailureInfo(entry);
             const occurredOn =
               typeof entry.details?.occurred_on === "string"
                 ? entry.details.occurred_on
@@ -358,13 +438,33 @@ export function ActivityLogView({
                     </time>
                   </div>
 
-                  {errorText ? (
-                    <p
+                  {failure.reason ? (
+                    <div
                       role="note"
-                      className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+                      className={cn(
+                        "mt-2 rounded-lg px-2.5 py-1.5 text-xs",
+                        failure.isPartialWarning
+                          ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          : "bg-destructive/10 text-destructive",
+                      )}
                     >
-                      Error: {errorText}
-                    </p>
+                      <p>
+                        <span className="font-semibold">
+                          {failure.isPartialWarning ? "Warning:" : "Reason:"}
+                        </span>{" "}
+                        {failure.reason}
+                      </p>
+                      {failure.meta.length > 0 ? (
+                        <p className="mt-0.5 text-[11px] opacity-80">
+                          {failure.meta.join(" · ")}
+                        </p>
+                      ) : null}
+                      {failure.isLegacyGeneric ? (
+                        <p className="mt-0.5 text-[11px] opacity-80">
+                          Older entry captured before detailed error reasons were recorded.
+                        </p>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               </li>

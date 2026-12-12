@@ -10,6 +10,7 @@ import {
   recordActivityLog,
 } from "@/lib/data/activity-log";
 import { userTags } from "@/lib/data/cache-tags";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { CATEGORY_PALETTE } from "@/lib/format/icons";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -69,78 +70,183 @@ export async function saveTransactionAction(
   }
 
   const data = parsed.data;
-  let resolvedCategoryId: string | null = null;
-  let createdCategory: CategoryRecord | null = null;
+  const fallbackSummary = formatTransactionSummary(
+    data.id ? "Failed to update" : "Failed to add",
+    {
+      kind: data.kind,
+      amount: data.amount,
+      title: data.title,
+      occurred_on: data.occurredOn,
+    },
+  );
 
-  if (data.kind !== "transfer") {
-    const resolved = await resolveOrCreateCategory(
-      supabase,
-      user.id,
-      data.kind,
-      data.categoryId ?? null,
-      data.customCategoryName,
-    );
-    if (!resolved.ok) {
+  try {
+    let resolvedCategoryId: string | null = null;
+    let createdCategory: CategoryRecord | null = null;
+
+    if (data.kind !== "transfer") {
+      const resolved = await resolveOrCreateCategory(
+        supabase,
+        user.id,
+        data.kind,
+        data.categoryId ?? null,
+        data.customCategoryName,
+      );
+      if (!resolved.ok) {
+        await recordActivityLog(supabase, {
+          userId: user.id,
+          action: "mutation.failed",
+          entityType: "transaction",
+          entityId: data.id ?? null,
+          status: "failed",
+          summary: fallbackSummary,
+          details: {
+            error: resolved.error,
+            amount: data.amount,
+            kind: data.kind,
+            occurred_on: data.occurredOn,
+            stage: "category_resolution",
+          },
+        });
+        return { ok: false, error: resolved.error };
+      }
+      resolvedCategoryId = resolved.categoryId;
+      createdCategory = resolved.createdCategory;
+    }
+
+    const rowPayload = {
+      account_id: data.accountId,
+      category_id: data.kind === "transfer" ? null : resolvedCategoryId,
+      kind: data.kind,
+      amount: Math.round(data.amount * 100) / 100,
+      occurred_on: data.occurredOn,
+      title: data.title?.trim() ? data.title.trim() : null,
+      description: data.description?.trim() ? data.description.trim() : null,
+      transfer_account_id:
+        data.kind === "transfer" ? (data.transferAccountId ?? null) : null,
+    };
+
+    if (data.id) {
+      const { data: updated, error } = await supabase
+        .from("transactions")
+        .update(rowPayload)
+        .eq("id", data.id)
+        .eq("user_id", user.id)
+        .select(
+          TRANSACTION_SELECT,
+        )
+        .single();
+
+      if (error || !updated) {
+        const errMsg = extractErrorReason(error, "Could not update transaction.");
+        await recordActivityLog(supabase, {
+          userId: user.id,
+          action: "mutation.failed",
+          entityType: "transaction",
+          entityId: data.id,
+          status: "failed",
+          summary: formatTransactionSummary("Failed to update", rowPayload),
+          details: {
+            error: errMsg,
+            ...extractErrorDetails(error),
+            amount: rowPayload.amount,
+            kind: rowPayload.kind,
+            occurred_on: rowPayload.occurred_on,
+            stage: "db_update",
+          },
+        });
+        return {
+          ok: false,
+          error: errMsg,
+        };
+      }
+
+      const sharesResult = await applyTransactionShares(
+        supabase,
+        updated.id,
+        rowPayload.kind,
+        data.shares,
+      );
+
       await recordActivityLog(supabase, {
         userId: user.id,
-        action: "mutation.failed",
+        action: "transaction.updated",
         entityType: "transaction",
-        entityId: data.id ?? null,
-        status: "failed",
-        summary: formatTransactionSummary(
-          data.id ? "Failed to update" : "Failed to add",
-          {
-            kind: data.kind,
-            amount: data.amount,
-            title: data.title,
-            occurred_on: data.occurredOn,
-          },
-        ),
-        details: { error: resolved.error, occurred_on: data.occurredOn },
+        entityId: updated.id,
+        status: "succeeded",
+        summary: formatTransactionSummary("Updated", {
+          ...rowPayload,
+          amount: Number(updated.amount),
+        }),
+        details: {
+          amount: Number(updated.amount),
+          kind: updated.kind,
+          occurred_on: updated.occurred_on,
+          title: updated.title,
+          created_category: createdCategory?.name ?? null,
+          ...(sharesResult.error ? { shares_error: sharesResult.error } : {}),
+        },
       });
-      return { ok: false, error: resolved.error };
+
+      if (sharesResult.error) {
+        await recordActivityLog(supabase, {
+          userId: user.id,
+          action: "mutation.failed",
+          entityType: "transaction",
+          entityId: updated.id,
+          status: "failed",
+          summary: formatTransactionSummary("Failed to tag people on", {
+            ...rowPayload,
+            amount: Number(updated.amount),
+          }),
+          details: {
+            error: sharesResult.error,
+            amount: Number(updated.amount),
+            kind: updated.kind,
+            occurred_on: updated.occurred_on,
+            stage: "shares_rpc",
+          },
+        });
+      }
+
+      invalidateTransactionCaches(user.id, Boolean(createdCategory));
+      const updatedTx = normalizeTransactionRow(updated);
+      return {
+        ok: true,
+        transaction: sharesResult.shares
+          ? { ...updatedTx, shares: sharesResult.shares }
+          : updatedTx,
+        createdCategory,
+        sharesError: sharesResult.error,
+      };
     }
-    resolvedCategoryId = resolved.categoryId;
-    createdCategory = resolved.createdCategory;
-  }
 
-  const rowPayload = {
-    account_id: data.accountId,
-    category_id: data.kind === "transfer" ? null : resolvedCategoryId,
-    kind: data.kind,
-    amount: Math.round(data.amount * 100) / 100,
-    occurred_on: data.occurredOn,
-    title: data.title?.trim() ? data.title.trim() : null,
-    description: data.description?.trim() ? data.description.trim() : null,
-    transfer_account_id:
-      data.kind === "transfer" ? (data.transferAccountId ?? null) : null,
-  };
-
-  if (data.id) {
-    const { data: updated, error } = await supabase
+    const { data: inserted, error } = await supabase
       .from("transactions")
-      .update(rowPayload)
-      .eq("id", data.id)
-      .eq("user_id", user.id)
+      .insert({
+        user_id: user.id,
+        ...rowPayload,
+      })
       .select(
         TRANSACTION_SELECT,
       )
       .single();
 
-    if (error || !updated) {
-      const errMsg = error?.message ?? "Could not update transaction.";
+    if (error || !inserted) {
+      const errMsg = extractErrorReason(error, "Could not save transaction.");
       await recordActivityLog(supabase, {
         userId: user.id,
         action: "mutation.failed",
         entityType: "transaction",
-        entityId: data.id,
         status: "failed",
-        summary: formatTransactionSummary("Failed to update", rowPayload),
+        summary: formatTransactionSummary("Failed to add", rowPayload),
         details: {
           error: errMsg,
+          ...extractErrorDetails(error),
           amount: rowPayload.amount,
           kind: rowPayload.kind,
           occurred_on: rowPayload.occurred_on,
+          stage: "db_insert",
         },
       });
       return {
@@ -149,110 +255,84 @@ export async function saveTransactionAction(
       };
     }
 
-    await recordActivityLog(supabase, {
-      userId: user.id,
-      action: "transaction.updated",
-      entityType: "transaction",
-      entityId: updated.id,
-      status: "succeeded",
-      summary: formatTransactionSummary("Updated", {
-        ...rowPayload,
-        amount: Number(updated.amount),
-      }),
-      details: {
-        amount: Number(updated.amount),
-        kind: updated.kind,
-        occurred_on: updated.occurred_on,
-        title: updated.title,
-        created_category: createdCategory?.name ?? null,
-      },
-    });
-
     const sharesResult = await applyTransactionShares(
       supabase,
-      updated.id,
+      inserted.id,
       rowPayload.kind,
       data.shares,
     );
+
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "transaction.created",
+      entityType: "transaction",
+      entityId: inserted.id,
+      status: "succeeded",
+      summary: formatTransactionSummary("Added", {
+        ...rowPayload,
+        amount: Number(inserted.amount),
+      }),
+      details: {
+        amount: Number(inserted.amount),
+        kind: inserted.kind,
+        occurred_on: inserted.occurred_on,
+        title: inserted.title,
+        created_category: createdCategory?.name ?? null,
+        ...(sharesResult.error ? { shares_error: sharesResult.error } : {}),
+      },
+    });
+
+    if (sharesResult.error) {
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "transaction",
+        entityId: inserted.id,
+        status: "failed",
+        summary: formatTransactionSummary("Failed to tag people on", {
+          ...rowPayload,
+          amount: Number(inserted.amount),
+        }),
+        details: {
+          error: sharesResult.error,
+          amount: Number(inserted.amount),
+          kind: inserted.kind,
+          occurred_on: inserted.occurred_on,
+          stage: "shares_rpc",
+        },
+      });
+    }
+
     invalidateTransactionCaches(user.id, Boolean(createdCategory));
-    const updatedTx = normalizeTransactionRow(updated);
+    const insertedTx = normalizeTransactionRow(inserted);
     return {
       ok: true,
       transaction: sharesResult.shares
-        ? { ...updatedTx, shares: sharesResult.shares }
-        : updatedTx,
+        ? { ...insertedTx, shares: sharesResult.shares }
+        : insertedTx,
       createdCategory,
       sharesError: sharesResult.error,
     };
-  }
-
-  const { data: inserted, error } = await supabase
-    .from("transactions")
-    .insert({
-      user_id: user.id,
-      ...rowPayload,
-    })
-    .select(
-      TRANSACTION_SELECT,
-    )
-    .single();
-
-  if (error || !inserted) {
-    const errMsg = error?.message ?? "Could not save transaction.";
+  } catch (err) {
+    const errMsg = extractErrorReason(err, "Unexpected server error while saving transaction.");
     await recordActivityLog(supabase, {
       userId: user.id,
       action: "mutation.failed",
       entityType: "transaction",
+      entityId: data.id ?? null,
       status: "failed",
-      summary: formatTransactionSummary("Failed to add", rowPayload),
+      summary: fallbackSummary,
       details: {
         error: errMsg,
-        amount: rowPayload.amount,
-        kind: rowPayload.kind,
-        occurred_on: rowPayload.occurred_on,
+        ...extractErrorDetails(err),
+        amount: data.amount,
+        kind: data.kind,
+        occurred_on: data.occurredOn,
+        stage: "server_exception",
       },
     });
-    return {
-      ok: false,
-      error: errMsg,
-    };
+    return { ok: false, error: errMsg };
   }
-
-  await recordActivityLog(supabase, {
-    userId: user.id,
-    action: "transaction.created",
-    entityType: "transaction",
-    entityId: inserted.id,
-    status: "succeeded",
-    summary: formatTransactionSummary("Added", {
-      ...rowPayload,
-      amount: Number(inserted.amount),
-    }),
-    details: {
-      amount: Number(inserted.amount),
-      kind: inserted.kind,
-      occurred_on: inserted.occurred_on,
-      title: inserted.title,
-      created_category: createdCategory?.name ?? null,
-    },
-  });
-
-  const sharesResult = await applyTransactionShares(
-    supabase,
-    inserted.id,
-    rowPayload.kind,
-    data.shares,
-  );
-  invalidateTransactionCaches(user.id, Boolean(createdCategory));
-  const insertedTx = normalizeTransactionRow(inserted);
-  return {
-    ok: true,
-    transaction: sharesResult.shares
-      ? { ...insertedTx, shares: sharesResult.shares }
-      : insertedTx,
-    createdCategory,
-    sharesError: sharesResult.error,
-  };
 }
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
@@ -402,105 +482,146 @@ export async function updateTransactionCategoryAction(
     return { ok: false, error: "You must be signed in." };
   }
 
-  const { data: existing, error: fetchError } = await supabase
-    .from("transactions")
-    .select("id, kind, amount, title, occurred_on")
-    .eq("id", parsed.data.transactionId)
-    .eq("user_id", user.id)
-    .single();
+  try {
+    const { data: existing, error: fetchError } = await supabase
+      .from("transactions")
+      .select("id, kind, amount, title, occurred_on")
+      .eq("id", parsed.data.transactionId)
+      .eq("user_id", user.id)
+      .single();
 
-  if (fetchError || !existing) {
+    if (fetchError || !existing) {
+      const errMsg = extractErrorReason(fetchError, "Transaction not found.");
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "transaction",
+        entityId: parsed.data.transactionId,
+        status: "failed",
+        summary: "Failed tag change on transaction",
+        details: {
+          error: errMsg,
+          ...extractErrorDetails(fetchError),
+          stage: "fetch_existing",
+        },
+      });
+      return {
+        ok: false,
+        error: errMsg,
+      };
+    }
+
+    if (existing.kind === "transfer") {
+      return {
+        ok: false,
+        error: "Transfers do not use categories.",
+      };
+    }
+
+    const resolved = await resolveOrCreateCategory(
+      supabase,
+      user.id,
+      existing.kind,
+      parsed.data.categoryId ?? null,
+      parsed.data.customCategoryName,
+    );
+    if (!resolved.ok) {
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "transaction",
+        entityId: existing.id,
+        status: "failed",
+        summary: formatTransactionSummary("Failed tag change on", {
+          ...existing,
+          amount: Number(existing.amount),
+        }),
+        details: {
+          error: resolved.error,
+          occurred_on: existing.occurred_on,
+          stage: "category_resolution",
+        },
+      });
+      return { ok: false, error: resolved.error };
+    }
+
+    const { data: updated, error: updateError } = await supabase
+      .from("transactions")
+      .update({ category_id: resolved.categoryId })
+      .eq("id", existing.id)
+      .eq("user_id", user.id)
+      .select(
+        TRANSACTION_SELECT,
+      )
+      .single();
+
+    if (updateError || !updated) {
+      const errMsg = extractErrorReason(updateError, "Could not update category.");
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "transaction",
+        entityId: existing.id,
+        status: "failed",
+        summary: formatTransactionSummary("Failed tag change on", {
+          ...existing,
+          amount: Number(existing.amount),
+        }),
+        details: {
+          error: errMsg,
+          ...extractErrorDetails(updateError),
+          occurred_on: existing.occurred_on,
+          stage: "db_update",
+        },
+      });
+      return {
+        ok: false,
+        error: errMsg,
+      };
+    }
+
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "transaction.category_updated",
+      entityType: "transaction",
+      entityId: updated.id,
+      status: "succeeded",
+      summary: formatTransactionSummary("Retagged", {
+        ...updated,
+        amount: Number(updated.amount),
+      }),
+      details: {
+        amount: Number(updated.amount),
+        kind: updated.kind,
+        occurred_on: updated.occurred_on,
+        title: updated.title,
+        created_category: resolved.createdCategory?.name ?? null,
+      },
+    });
+
+    invalidateTransactionCaches(user.id, Boolean(resolved.createdCategory));
     return {
-      ok: false,
-      error: fetchError?.message ?? "Transaction not found.",
+      ok: true,
+      transaction: normalizeTransactionRow(updated),
+      createdCategory: resolved.createdCategory,
     };
-  }
-
-  if (existing.kind === "transfer") {
-    return {
-      ok: false,
-      error: "Transfers do not use categories.",
-    };
-  }
-
-  const resolved = await resolveOrCreateCategory(
-    supabase,
-    user.id,
-    existing.kind,
-    parsed.data.categoryId ?? null,
-    parsed.data.customCategoryName,
-  );
-  if (!resolved.ok) {
+  } catch (err) {
+    const errMsg = extractErrorReason(err, "Unexpected server error while updating category.");
     await recordActivityLog(supabase, {
       userId: user.id,
       action: "mutation.failed",
       entityType: "transaction",
-      entityId: existing.id,
+      entityId: parsed.data.transactionId,
       status: "failed",
-      summary: formatTransactionSummary("Failed tag change on", {
-        ...existing,
-        amount: Number(existing.amount),
-      }),
-      details: { error: resolved.error, occurred_on: existing.occurred_on },
+      summary: "Failed tag change on transaction",
+      details: {
+        error: errMsg,
+        ...extractErrorDetails(err),
+        stage: "server_exception",
+      },
     });
-    return { ok: false, error: resolved.error };
+    return { ok: false, error: errMsg };
   }
-
-  const { data: updated, error: updateError } = await supabase
-    .from("transactions")
-    .update({ category_id: resolved.categoryId })
-    .eq("id", existing.id)
-    .eq("user_id", user.id)
-    .select(
-      TRANSACTION_SELECT,
-    )
-    .single();
-
-  if (updateError || !updated) {
-    const errMsg = updateError?.message ?? "Could not update category.";
-    await recordActivityLog(supabase, {
-      userId: user.id,
-      action: "mutation.failed",
-      entityType: "transaction",
-      entityId: existing.id,
-      status: "failed",
-      summary: formatTransactionSummary("Failed tag change on", {
-        ...existing,
-        amount: Number(existing.amount),
-      }),
-      details: { error: errMsg, occurred_on: existing.occurred_on },
-    });
-    return {
-      ok: false,
-      error: errMsg,
-    };
-  }
-
-  await recordActivityLog(supabase, {
-    userId: user.id,
-    action: "transaction.category_updated",
-    entityType: "transaction",
-    entityId: updated.id,
-    status: "succeeded",
-    summary: formatTransactionSummary("Retagged", {
-      ...updated,
-      amount: Number(updated.amount),
-    }),
-    details: {
-      amount: Number(updated.amount),
-      kind: updated.kind,
-      occurred_on: updated.occurred_on,
-      title: updated.title,
-      created_category: resolved.createdCategory?.name ?? null,
-    },
-  });
-
-  invalidateTransactionCaches(user.id, Boolean(resolved.createdCategory));
-  return {
-    ok: true,
-    transaction: normalizeTransactionRow(updated),
-    createdCategory: resolved.createdCategory,
-  };
 }
 
 export async function deleteTransactionAction(
@@ -516,61 +637,85 @@ export async function deleteTransactionAction(
     return { ok: false, error: "You must be signed in." };
   }
 
-  const { data: snapshot } = await supabase
-    .from("transactions")
-    .select("id, kind, amount, title, occurred_on")
-    .eq("id", transactionId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  try {
+    const { data: snapshot } = await supabase
+      .from("transactions")
+      .select("id, kind, amount, title, occurred_on")
+      .eq("id", transactionId)
+      .eq("user_id", user.id)
+      .maybeSingle();
 
-  const { error } = await supabase
-    .from("transactions")
-    .delete()
-    .eq("id", transactionId)
-    .eq("user_id", user.id);
+    const { error } = await supabase
+      .from("transactions")
+      .delete()
+      .eq("id", transactionId)
+      .eq("user_id", user.id);
 
-  if (error) {
+    if (error) {
+      const errMsg = extractErrorReason(error, "Could not delete transaction.");
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "transaction",
+        entityId: transactionId,
+        status: "failed",
+        summary: snapshot
+          ? formatTransactionSummary("Failed to delete", {
+              ...snapshot,
+              amount: Number(snapshot.amount),
+            })
+          : "Failed to delete transaction",
+        details: {
+          error: errMsg,
+          ...extractErrorDetails(error),
+          occurred_on: snapshot?.occurred_on,
+          stage: "db_delete",
+        },
+      });
+      return { ok: false, error: errMsg };
+    }
+
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "transaction.deleted",
+      entityType: "transaction",
+      entityId: transactionId,
+      status: "succeeded",
+      summary: snapshot
+        ? formatTransactionSummary("Deleted", {
+            ...snapshot,
+            amount: Number(snapshot.amount),
+          })
+        : "Deleted transaction",
+      details: snapshot
+        ? {
+            amount: Number(snapshot.amount),
+            kind: snapshot.kind,
+            occurred_on: snapshot.occurred_on,
+            title: snapshot.title,
+          }
+        : {},
+    });
+
+    invalidateTransactionCaches(user.id);
+    return { ok: true };
+  } catch (err) {
+    const errMsg = extractErrorReason(err, "Unexpected server error while deleting transaction.");
     await recordActivityLog(supabase, {
       userId: user.id,
       action: "mutation.failed",
       entityType: "transaction",
       entityId: transactionId,
       status: "failed",
-      summary: snapshot
-        ? formatTransactionSummary("Failed to delete", {
-            ...snapshot,
-            amount: Number(snapshot.amount),
-          })
-        : "Failed to delete transaction",
-      details: { error: error.message },
+      summary: "Failed to delete transaction",
+      details: {
+        error: errMsg,
+        ...extractErrorDetails(err),
+        stage: "server_exception",
+      },
     });
-    return { ok: false, error: error.message };
+    return { ok: false, error: errMsg };
   }
-
-  await recordActivityLog(supabase, {
-    userId: user.id,
-    action: "transaction.deleted",
-    entityType: "transaction",
-    entityId: transactionId,
-    status: "succeeded",
-    summary: snapshot
-      ? formatTransactionSummary("Deleted", {
-          ...snapshot,
-          amount: Number(snapshot.amount),
-        })
-      : "Deleted transaction",
-    details: snapshot
-      ? {
-          amount: Number(snapshot.amount),
-          kind: snapshot.kind,
-          occurred_on: snapshot.occurred_on,
-          title: snapshot.title,
-        }
-      : {},
-  });
-
-  invalidateTransactionCaches(user.id);
-  return { ok: true };
 }
 
 export async function restoreTransactionAction(
@@ -586,27 +731,74 @@ export async function restoreTransactionAction(
     return { ok: false, error: "You must be signed in." };
   }
 
-  const { data: inserted, error } = await supabase
-    .from("transactions")
-    .insert({
-      id: tx.id,
-      user_id: user.id,
-      account_id: tx.account_id,
-      category_id: tx.category_id,
-      kind: tx.kind,
-      amount: tx.amount,
-      occurred_on: tx.occurred_on,
-      title: tx.title,
-      description: tx.description,
-      transfer_account_id: tx.transfer_account_id,
-    })
-    .select(
-      TRANSACTION_SELECT,
-    )
-    .single();
+  try {
+    const { data: inserted, error } = await supabase
+      .from("transactions")
+      .insert({
+        id: tx.id,
+        user_id: user.id,
+        account_id: tx.account_id,
+        category_id: tx.category_id,
+        kind: tx.kind,
+        amount: tx.amount,
+        occurred_on: tx.occurred_on,
+        title: tx.title,
+        description: tx.description,
+        transfer_account_id: tx.transfer_account_id,
+      })
+      .select(
+        TRANSACTION_SELECT,
+      )
+      .single();
 
-  if (error || !inserted) {
-    const errMsg = error?.message ?? "Could not restore transaction.";
+    if (error || !inserted) {
+      const errMsg = extractErrorReason(error, "Could not restore transaction.");
+      await recordActivityLog(supabase, {
+        userId: user.id,
+        action: "mutation.failed",
+        entityType: "transaction",
+        entityId: tx.id,
+        status: "failed",
+        summary: formatTransactionSummary("Failed to restore", tx),
+        details: {
+          error: errMsg,
+          ...extractErrorDetails(error),
+          amount: tx.amount,
+          occurred_on: tx.occurred_on,
+          stage: "db_restore",
+        },
+      });
+      return {
+        ok: false,
+        error: errMsg,
+      };
+    }
+
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "transaction.restored",
+      entityType: "transaction",
+      entityId: inserted.id,
+      status: "succeeded",
+      summary: formatTransactionSummary("Restored", {
+        ...tx,
+        amount: Number(inserted.amount),
+      }),
+      details: {
+        amount: Number(inserted.amount),
+        kind: inserted.kind,
+        occurred_on: inserted.occurred_on,
+        title: inserted.title,
+      },
+    });
+
+    invalidateTransactionCaches(user.id);
+    return {
+      ok: true,
+      transaction: normalizeTransactionRow(inserted),
+    };
+  } catch (err) {
+    const errMsg = extractErrorReason(err, "Unexpected server error while restoring transaction.");
     await recordActivityLog(supabase, {
       userId: user.id,
       action: "mutation.failed",
@@ -614,35 +806,14 @@ export async function restoreTransactionAction(
       entityId: tx.id,
       status: "failed",
       summary: formatTransactionSummary("Failed to restore", tx),
-      details: { error: errMsg, amount: tx.amount, occurred_on: tx.occurred_on },
+      details: {
+        error: errMsg,
+        ...extractErrorDetails(err),
+        amount: tx.amount,
+        occurred_on: tx.occurred_on,
+        stage: "server_exception",
+      },
     });
-    return {
-      ok: false,
-      error: errMsg,
-    };
+    return { ok: false, error: errMsg };
   }
-
-  await recordActivityLog(supabase, {
-    userId: user.id,
-    action: "transaction.restored",
-    entityType: "transaction",
-    entityId: inserted.id,
-    status: "succeeded",
-    summary: formatTransactionSummary("Restored", {
-      ...tx,
-      amount: Number(inserted.amount),
-    }),
-    details: {
-      amount: Number(inserted.amount),
-      kind: inserted.kind,
-      occurred_on: inserted.occurred_on,
-      title: inserted.title,
-    },
-  });
-
-  invalidateTransactionCaches(user.id);
-  return {
-    ok: true,
-    transaction: normalizeTransactionRow(inserted),
-  };
 }

@@ -2,8 +2,12 @@
 
 import { updateTag } from "next/cache";
 import { z } from "zod";
-import { formatTransactionSummary } from "@/lib/data/activity-log";
+import {
+  formatTransactionSummary,
+  recordActivityLog,
+} from "@/lib/data/activity-log";
 import { userTags } from "@/lib/data/cache-tags";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { CATEGORY_PALETTE } from "@/lib/format/icons";
 import { createClient } from "@/lib/supabase/server";
 import type { CategoryRecord, TransactionRecord } from "@/lib/types/finance";
@@ -96,6 +100,8 @@ export async function importBankAlertsAction(
   }
 
   const items = parsed.data;
+
+  try {
 
   // 1. Every account must belong to this user.
   const accountIds = [...new Set(items.map((i) => i.entry.accountId))];
@@ -303,4 +309,25 @@ export async function importBankAlertsAction(
   }
 
   return { ok: true, outcomes, createdCategories };
+  } catch (err) {
+    const errMsg = extractErrorReason(
+      err,
+      "Unexpected server error while importing bank alerts.",
+    );
+    await recordActivityLog(supabase, {
+      userId,
+      action: "mutation.failed",
+      entityType: "transaction",
+      status: "failed",
+      summary: `Failed to import ${items.length} bank alerts`,
+      details: {
+        error: errMsg,
+        ...extractErrorDetails(err),
+        count: items.length,
+        source: "bank_import",
+        stage: "server_exception",
+      },
+    });
+    return { ok: false, error: errMsg };
+  }
 }

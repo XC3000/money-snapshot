@@ -160,6 +160,7 @@ interface QuickAddContextValue {
       status: "succeeded" | "failed";
       entityId?: string | null;
       errorMessage?: string;
+      errorDetails?: Record<string, unknown>;
     },
   ) => void;
   /** True while any editor, sheet or confirm dialog is open. */
@@ -342,6 +343,7 @@ export function QuickAddProvider({
         status: "succeeded" | "failed";
         entityId?: string | null;
         errorMessage?: string;
+        errorDetails?: Record<string, unknown>;
       },
     ) => {
       setActivityEntries((prev) =>
@@ -353,9 +355,16 @@ export function QuickAddProvider({
             entity_id: resolution.entityId ?? item.entity_id,
             action:
               resolution.status === "failed" ? "mutation.failed" : item.action,
-            details: resolution.errorMessage
-              ? { ...item.details, error: resolution.errorMessage }
-              : item.details,
+            details:
+              resolution.errorMessage || resolution.errorDetails
+                ? {
+                    ...item.details,
+                    ...(resolution.errorDetails ?? {}),
+                    ...(resolution.errorMessage
+                      ? { error: resolution.errorMessage }
+                      : {}),
+                  }
+                : item.details,
           };
         }),
       );

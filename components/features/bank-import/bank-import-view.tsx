@@ -41,6 +41,7 @@ import {
   type BankImportMemoryEntry,
 } from "@/lib/bank-import/memory";
 import { formatINR } from "@/lib/format/currency";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { formatLocalISODate } from "@/lib/parsers/natural-date";
 import { parseBankAlerts } from "@/lib/parsers/bank-alert";
 import type { TransactionRecord } from "@/lib/types/finance";
@@ -418,14 +419,21 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
             `Nothing new — ${skipped === 1 ? "that alert was" : `all ${skipped} alerts were`} already imported.`,
           );
         }
-      } catch {
-        const msg = "Something went wrong importing alerts in the background.";
+      } catch (err) {
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while importing alerts.",
+        );
+        const errorDetails = {
+          ...extractErrorDetails(err),
+          stage: "client_catch",
+        };
         rollbackAll(msg);
         void logFailedMutationAction({
           entityType: "transaction",
           summary: `Failed to import ${batchCount} bank alerts`,
           errorMessage: msg,
-          details: { source: "bank_import", count: batchCount },
+          details: { source: "bank_import", count: batchCount, ...errorDetails },
         });
         toast.error(`${msg} Your text is restored.`);
       }

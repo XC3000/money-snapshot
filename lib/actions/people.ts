@@ -3,6 +3,7 @@
 import { updateTag } from "next/cache";
 import { recordActivityLog } from "@/lib/data/activity-log";
 import { userTags } from "@/lib/data/cache-tags";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { createClient } from "@/lib/supabase/server";
 import type { PersonRecord } from "@/lib/types/finance";
 import { savePersonSchema, type SavePersonInput } from "@/lib/validation/people";
@@ -85,7 +86,7 @@ export async function savePersonAction(
       entityId: parsed.data.id ?? null,
       status: "failed",
       summary: `Failed to ${verb} person ${payload.name}`,
-      details: { error: errMsg },
+      details: { error: errMsg, ...extractErrorDetails(error) },
     });
     return { ok: false, error: errMsg };
   }
@@ -120,7 +121,17 @@ export async function toggleArchivePersonAction(
     .single();
 
   if (error || !data) {
-    return { ok: false, error: error?.message ?? "Person not found." };
+    const errMsg = extractErrorReason(error, "Person not found.");
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "person",
+      entityId: personId,
+      status: "failed",
+      summary: `Failed to ${archived ? "archive" : "restore"} person`,
+      details: { error: errMsg, ...extractErrorDetails(error) },
+    });
+    return { ok: false, error: errMsg };
   }
 
   await recordActivityLog(supabase, {
@@ -166,7 +177,17 @@ export async function deletePersonAction(
     .single();
 
   if (error || !data) {
-    return { ok: false, error: error?.message ?? "Person not found." };
+    const errMsg = extractErrorReason(error, "Person not found.");
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "person",
+      entityId: personId,
+      status: "failed",
+      summary: "Failed to delete person",
+      details: { error: errMsg, ...extractErrorDetails(error) },
+    });
+    return { ok: false, error: errMsg };
   }
 
   await recordActivityLog(supabase, {
@@ -202,7 +223,21 @@ export async function settleShareAction(
     .single();
 
   if (error || !data) {
-    return { ok: false, error: error?.message ?? "Share not found." };
+    const errMsg = extractErrorReason(error, "Share not found.");
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "person",
+      entityId: personId,
+      status: "failed",
+      summary: `Failed to ${settled ? "settle" : "reopen"} share`,
+      details: {
+        error: errMsg,
+        ...extractErrorDetails(error),
+        transaction_id: transactionId,
+      },
+    });
+    return { ok: false, error: errMsg };
   }
 
   const person = data.people as unknown as { name: string } | null;
@@ -235,7 +270,19 @@ export async function settleAllForPersonAction(
     .is("settled_at", null)
     .select("share_amount");
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    const errMsg = extractErrorReason(error, "Could not settle shares.");
+    await recordActivityLog(supabase, {
+      userId: user.id,
+      action: "mutation.failed",
+      entityType: "person",
+      entityId: personId,
+      status: "failed",
+      summary: "Failed to settle all shares",
+      details: { error: errMsg, ...extractErrorDetails(error) },
+    });
+    return { ok: false, error: errMsg };
+  }
 
   const total = (data ?? []).reduce((s, r) => s + Number(r.share_amount), 0);
   await recordActivityLog(supabase, {
