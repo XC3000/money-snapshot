@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useMemo,
   useRef,
@@ -8,13 +9,15 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { Check, Zap } from "lucide-react";
+import { ArrowRight, Check, MessageCircle, Zap } from "lucide-react";
 import { toast } from "sonner";
+import { PENDING_IMPORT_STORAGE_KEY } from "@/components/features/bank-import/bank-import-view";
 import { logFailedMutationAction } from "@/lib/actions/activity";
 import { saveTransactionAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
 import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { resolveCategoryColor } from "@/lib/format/icons";
+import { parseBankAlerts } from "@/lib/parsers/bank-alert";
 import { describeDate, formatLocalISODate } from "@/lib/parsers/natural-date";
 import {
   parseQuickExpense,
@@ -99,8 +102,10 @@ function QuickExpenseForm({
     resolveOptimisticActivity,
   } = useQuickAdd();
 
+  const router = useRouter();
   const inputRef = useRef<SmartInputHandle>(null);
   const [rawInput, setRawInput] = useState("");
+  const [pastedThread, setPastedThread] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<QuickExpenseOverrides>({});
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [helpPinned, setHelpPinned] = useState<boolean | null>(null);
@@ -237,8 +242,36 @@ function QuickExpenseForm({
 
   const helpOpen = helpPinned ?? rawInput.trim().length === 0;
 
+  const importSourceText = pastedThread ?? rawInput;
+  const detectedImportRows = useMemo(() => {
+    if (importSourceText.trim().length < 12) return [];
+    return parseBankAlerts(importSourceText, {
+      accounts: activeAccounts,
+      categories,
+      defaultAccountId: memory.lastAccountId,
+    });
+  }, [importSourceText, activeAccounts, categories, memory.lastAccountId]);
+
+  const showImportHandoff =
+    detectedImportRows.length >= 2 ||
+    detectedImportRows.some((row) => row.sourceKind === "bank_alert");
+
+  function openInMessageImport() {
+    try {
+      window.sessionStorage.setItem(
+        PENDING_IMPORT_STORAGE_KEY,
+        importSourceText,
+      );
+    } catch {
+      // Ignore storage errors; user can still paste on /import.
+    }
+    onDone();
+    router.push("/import");
+  }
+
   function resetForNext() {
     setRawInput("");
+    setPastedThread(null);
     // Keep the date & account the user pinned — batch entry is usually same-day, same-card.
     const empty = baselines(parseQuickExpense("", { categories: expenseCategories, accounts: activeAccounts, hints: memory.hints, defaultAccountId: memory.lastAccountId }));
     setOverrides((prev) => ({
@@ -442,8 +475,10 @@ function QuickExpenseForm({
         value={rawInput}
         onValueChange={(next) => {
           setRawInput(next);
+          if (!next.trim()) setPastedThread(null);
           setError(null);
         }}
+        onMultiLinePaste={(text) => setPastedThread(text)}
         tokens={parsed.tokens}
         categoryColor={categoryColor}
         allCategories={categories}
@@ -453,6 +488,28 @@ function QuickExpenseForm({
         invalid={Boolean(error)}
         describedBy={error ? "quick-expense-error" : undefined}
       />
+
+      {showImportHandoff ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <MessageCircle
+              className="size-3.5 shrink-0 text-primary"
+              aria-hidden="true"
+            />
+            {detectedImportRows.length > 1
+              ? `${detectedImportRows.length} messages detected in paste`
+              : "Bank alert detected — import with card & payee details"}
+          </span>
+          <button
+            type="button"
+            onClick={openInMessageImport}
+            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+          >
+            Message Import
+            <ArrowRight className="size-3" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
 
       <ParsedPreview
         value={effective}

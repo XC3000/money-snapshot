@@ -449,3 +449,98 @@ test("parseBankAlerts falls back to the configured default account when no accou
   assert.equal(row.accountMatchConfidence, "fallback");
   assert.equal(row.matchedAccountId, "acc-sbi");
 });
+
+test("parseBankAlerts handles mixed WhatsApp bank SMS + casual expense note with default account", () => {
+  const accountsWithDefault: AccountRecord[] = [
+    ...ACCOUNTS.map((a) =>
+      a.id === "acc-hdfc" ? { ...a, is_default: true } : a,
+    ),
+    {
+      id: "acc-icici",
+      name: "ICICI Amazon Pay 1004",
+      type: "card",
+      opening_balance: 0,
+      current_balance: 0,
+      archived: false,
+      is_default: false,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+  ];
+
+  const whatsappPaste = `[11/12, 00:41] Richard: INR 1,208.78 spent using ICICI Bank Card XX1004 on 11-Dec-26 on AMAZON PAY IN G. Avl Limit: INR 2,53,455.49. If not you, call 1800 2662/SMS BLOCK 1004 to 9215676766
+[11/12, 00:41] Richard: 330 Myntra`;
+
+  const rows = parseBankAlerts(whatsappPaste, {
+    accounts: accountsWithDefault,
+    categories: CATEGORIES,
+    referenceDate: new Date(2026, 11, 13, 21, 30, 0),
+  });
+
+  assert.equal(rows.length, 2);
+
+  // 1. ICICI Bank Card alert via WhatsApp
+  assert.equal(rows[0].sourceKind, "bank_alert");
+  assert.equal(rows[0].kind, "expense");
+  assert.equal(rows[0].amount, 1208.78);
+  assert.equal(rows[0].occurredOn, "2026-12-11");
+  assert.equal(rows[0].occurredAt, "00:41:00");
+  assert.equal(rows[0].last4, "1004");
+  assert.equal(rows[0].title, "AMAZON PAY IN G");
+  assert.equal(rows[0].matchedAccountId, "acc-icici");
+  assert.equal(rows[0].suggestedCategoryId, "cat-shop");
+  assert.equal(rows[0].senderLabel, "Richard");
+
+  // 2. Casual WhatsApp expense note -> uses default account & Myntra category
+  assert.equal(rows[1].sourceKind, "whatsapp_note");
+  assert.equal(rows[1].kind, "expense");
+  assert.equal(rows[1].amount, 330);
+  assert.equal(rows[1].occurredOn, "2026-12-11");
+  assert.equal(rows[1].occurredAt, "00:41:00");
+  assert.equal(rows[1].title, "Myntra");
+  assert.equal(rows[1].matchedAccountId, "acc-hdfc");
+  assert.equal(rows[1].suggestedCategoryId, "cat-shop");
+  assert.equal(rows[1].senderLabel, "Richard");
+  assert.equal(rows[1].description, "");
+});
+
+test("parseBankAlerts handles standalone plain notes, income notes, @account overrides, and date overrides", () => {
+  const accountsWithDefault = ACCOUNTS.map((a) =>
+    a.id === "acc-hdfc" ? { ...a, is_default: true } : a,
+  );
+
+  // Standalone single WhatsApp share without header
+  const [standalone] = parseBankAlerts("330 Myntra", {
+    accounts: accountsWithDefault,
+    categories: CATEGORIES,
+    referenceDate: new Date(2026, 11, 13, 21, 30, 0),
+  });
+  assert.ok(standalone);
+  assert.equal(standalone.sourceKind, "whatsapp_note");
+  assert.equal(standalone.amount, 330);
+  assert.equal(standalone.title, "Myntra");
+  assert.equal(standalone.occurredOn, "2026-12-13");
+  assert.equal(standalone.matchedAccountId, "acc-hdfc");
+
+  // WhatsApp notes with income, @account, // description, and explicit yesterday
+  const notes = parseBankAlerts(
+    `[11/12, 09:00] Richard: 450 Swiggy yesterday @sbi // dinner
+[11/12, 09:05] Richard: +5000 bonus`,
+    {
+      accounts: accountsWithDefault,
+      categories: CATEGORIES,
+      referenceDate: new Date(2026, 11, 13, 21, 30, 0),
+    },
+  );
+  assert.equal(notes.length, 2);
+  assert.equal(notes[0].occurredOn, "2026-12-10");
+  assert.equal(notes[0].matchedAccountId, "acc-sbi");
+  assert.equal(notes[0].accountMatchConfidence, "exact");
+  assert.equal(notes[0].title, "Swiggy");
+  assert.equal(notes[0].description, "dinner");
+  assert.equal(notes[0].suggestedCategoryId, "cat-food");
+
+  assert.equal(notes[1].kind, "income");
+  assert.equal(notes[1].amount, 5000);
+  assert.equal(notes[1].title, "bonus");
+  assert.equal(notes[1].matchedAccountId, "acc-hdfc");
+});

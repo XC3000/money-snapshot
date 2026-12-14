@@ -39,6 +39,7 @@ interface SmartInputProps {
   expenseCategories: CategoryRecord[];
   accounts: AccountRecord[];
   onSubmit: (options: { addAnother: boolean }) => void;
+  onMultiLinePaste?: (rawText: string) => void;
   invalid?: boolean;
   describedBy?: string;
 }
@@ -66,6 +67,7 @@ export const SmartInput = forwardRef<SmartInputHandle, SmartInputProps>(
       expenseCategories,
       accounts,
       onSubmit,
+      onMultiLinePaste,
       invalid,
       describedBy,
     },
@@ -233,6 +235,12 @@ export const SmartInput = forwardRef<SmartInputHandle, SmartInputProps>(
               setCaret(e.target.selectionStart ?? next.length);
               setDismissedAt(null);
               setHighlighted(0);
+            }}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData("text/plain");
+              if (text && /[\r\n]/.test(text)) {
+                onMultiLinePaste?.(text);
+              }
             }}
             onSelect={(e) => syncCaret(e.currentTarget)}
             onClick={(e) => syncCaret(e.currentTarget)}

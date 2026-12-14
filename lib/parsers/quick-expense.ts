@@ -5,6 +5,7 @@ import {
   parseNaturalDate,
   type DateMatch,
 } from "./natural-date.ts";
+import { extractLeadingWhatsAppHeader } from "./whatsapp.ts";
 
 export { formatLocalISODate } from "./natural-date.ts";
 
@@ -184,7 +185,7 @@ function extractMention<T extends { name: string }>(
 }
 
 const AMOUNT_RE =
-  /(?<![\p{L}\p{N}#@.,])((?:₹|rs\.?|inr)\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(k|l|cr|\s?lakhs?|\s?lacs?)?(?:\/-)?(?![\p{L}\p{N}])/giu;
+  /(?<![\p{L}\p{N}#@.,:])((?:₹|rs\.?|inr)\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(k|l|cr|\s?lakhs?|\s?lacs?)?(?:\/-)?(?![\p{L}\p{N}:])/giu;
 
 function extractAmount(
   text: string,
@@ -278,14 +279,20 @@ export function parseQuickExpense(
   const tokens: QuickToken[] = [];
   let work = rawInput;
 
+  // 0. Leading WhatsApp message header (`[11/12, 00:41] Richard: `)
+  const waHeader = extractLeadingWhatsAppHeader(work, referenceDate);
+  if (waHeader) {
+    work = mask(work, 0, waHeader.headerEnd);
+  }
+
   // 1. Description separator
   let description = "";
-  const sep = /\/\/|(?<=\s|^)\|(?=\s|$)/.exec(rawInput);
+  const sep = /\/\/|(?<=\s|^)\|(?=\s|$)/.exec(work);
   if (sep) {
     const sepEnd = sep.index + sep[0].length;
-    description = normalizeWhitespace(rawInput.slice(sepEnd));
+    description = normalizeWhitespace(work.slice(sepEnd));
     tokens.push({ type: "separator", start: sep.index, end: sepEnd });
-    work = mask(work, sep.index, rawInput.length);
+    work = mask(work, sep.index, work.length);
   }
 
   // 2. #category
@@ -350,6 +357,18 @@ export function parseQuickExpense(
   if (amountMatch) {
     tokens.push({ type: "amount", start: amountMatch.start, end: amountMatch.end });
     work = mask(work, amountMatch.start, amountMatch.end);
+  }
+  if (!date && waHeader) {
+    date = {
+      iso: waHeader.occurredOn,
+      start: waHeader.dateTokenStart,
+      end: waHeader.dateTokenEnd,
+      inferredYear: false,
+      rolledBack: false,
+      isFuture: waHeader.isFuture,
+      bareYear: false,
+    };
+    tokens.push({ type: "date", start: date.start, end: date.end });
   }
 
   // 6. Title = whatever is left.

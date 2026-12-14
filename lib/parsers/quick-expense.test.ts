@@ -211,6 +211,23 @@ describe("parseQuickExpense", () => {
     assert.equal(parsed.title, "");
     assert.equal(parsed.description, "office snacks");
   });
+
+  it("strips leading WhatsApp message header and ignores time colons", () => {
+    const input = "[11/12, 00:41] Richard: 330 Myntra";
+    const parsed = parse(input, { referenceDate: new Date(2026, 11, 13, 21, 30, 0) });
+    assert.equal(parsed.amount, 330);
+    assert.equal(parsed.occurredOn, "2026-12-11");
+    assert.equal(parsed.dateMatched, true);
+    assert.equal(parsed.title, "Myntra");
+    assert.deepEqual(tokenText(input, parsed), [
+      "date:[11/12, 00:41]",
+      "amount:330",
+    ]);
+
+    // Time like 11:19 is never misparsed as an amount.
+    const timeOnly = parse("dinner at 11:19 pm");
+    assert.equal(timeOnly.amount, null);
+  });
 });
 
 describe("getActiveTrigger & filtering", () => {

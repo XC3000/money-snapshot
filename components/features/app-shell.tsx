@@ -70,7 +70,7 @@ const nav = [
     short: "50/30/20",
     icon: Percent,
   },
-  { href: "/import", label: "SMS import", short: "Import", icon: ClipboardPaste },
+  { href: "/import", label: "Message import", short: "Import", icon: ClipboardPaste },
   { href: "/activity", label: "Audit log", short: "Audit", icon: History },
   { href: "/profile", label: "Profile", short: "Profile", icon: UserRound },
 ];
