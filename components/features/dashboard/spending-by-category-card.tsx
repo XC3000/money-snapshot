@@ -1,23 +1,21 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowRight, PieChart as PieChartIcon } from "lucide-react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { CategorySpendItem } from "@/lib/analytics/dashboard";
-import { formatINR, formatINRCompact } from "@/lib/format/currency";
+import { formatINRCompact } from "@/lib/format/currency";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Panel } from "@/components/ui/fields";
 import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
-import { ChartContainer, ChartTooltipCard } from "./chart-shell";
+import { ChartContainer, ChartPlotSkeleton } from "./chart-shell";
+import type { CategoryChartSlice } from "./spending-by-category-plot";
 
-interface ChartSlice {
-  name: string;
-  amount: number;
-  percentage: number;
-  fill: string;
-  icon: string | null;
-}
+const SpendingByCategoryPlot = dynamic(
+  () => import("./spending-by-category-plot").then((m) => m.SpendingByCategoryPlot),
+  { ssr: false, loading: ChartPlotSkeleton },
+);
 
 export function SpendingByCategoryCard({
   monthName,
@@ -30,7 +28,7 @@ export function SpendingByCategoryCard({
 }) {
   const { openQuickExpense } = useQuickAdd();
 
-  const chartData: ChartSlice[] = items.map((item) => ({
+  const chartData: CategoryChartSlice[] = items.map((item) => ({
     name: item.name,
     amount: item.amount,
     percentage: item.percentage,
@@ -66,48 +64,7 @@ export function SpendingByCategoryCard({
         <div className="flex flex-col gap-5">
           <div className="relative mx-auto w-full max-w-[240px]">
             <ChartContainer heightClass="h-52">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                <PieChart>
-                  <Pie
-                    data={chartData}
-                    dataKey="amount"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius="64%"
-                    outerRadius="90%"
-                    paddingAngle={chartData.length > 1 ? 2.5 : 0}
-                    cornerRadius={5}
-                    stroke="none"
-                  >
-                    {chartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.fill} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const slice = payload[0].payload as ChartSlice;
-                      return (
-                        <ChartTooltipCard
-                          title={slice.name}
-                          rows={[
-                            {
-                              label: "Spent",
-                              value: formatINR(slice.amount),
-                              color: slice.fill,
-                            },
-                            {
-                              label: "Share",
-                              value: `${slice.percentage}%`,
-                            },
-                          ]}
-                        />
-                      );
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <SpendingByCategoryPlot data={chartData} />
             </ChartContainer>
 
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">

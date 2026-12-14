@@ -33,6 +33,15 @@ export function ChartContainer({
   return <div className={`w-full min-w-0 ${heightClass}`}>{children}</div>;
 }
 
+/**
+ * Fallback for chart plots loaded with `next/dynamic`. Recharts is large, so
+ * each plot lives in its own `*-plot.tsx` module that loads after the page is
+ * usable; this fills the `ChartContainer` until it arrives.
+ */
+export function ChartPlotSkeleton() {
+  return <Skeleton className="size-full rounded-2xl" />;
+}
+
 export function ChartTooltipCard({
   title,
   rows,
