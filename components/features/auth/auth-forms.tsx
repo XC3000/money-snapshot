@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
@@ -270,6 +270,17 @@ export function LoginFormCard() {
   }>({});
   const [formError, setFormError] = useState<string | null>(urlError);
   const [pending, setPending] = useState(false);
+  const signedOut = searchParams.get("signedOut") === "1";
+
+  // Confirm a sign-out (which arrives via a full page load) and drop the flag
+  // from the URL so a reload does not repeat the toast.
+  useEffect(() => {
+    if (!signedOut) return;
+    toast.success("Signed out");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("signedOut");
+    window.history.replaceState(window.history.state, "", url);
+  }, [signedOut]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

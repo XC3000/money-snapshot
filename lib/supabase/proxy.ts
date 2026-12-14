@@ -25,6 +25,7 @@ const PUBLIC_PATHS = new Set([
   "/auth/sign-up-success",
   "/auth/forgot-password",
   "/auth/update-password",
+  "/auth/signout",
   "/instruments",
   "/offline",
   "/manifest.webmanifest",
