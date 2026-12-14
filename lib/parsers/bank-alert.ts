@@ -474,10 +474,11 @@ function resolveAccountMatch(
     }
   }
 
-  // 5. Fallback to same account type (`card` or `bank` or `upi_wallet`), else first active
+  // 5. Fallback to user's default account, else same account type, else first active
+  const defaultAccount = active.find((a) => a.is_default);
   const byType = active.find((a) => a.type === preferredType);
   return {
-    matchedAccountId: (byType ?? active[0]).id,
+    matchedAccountId: (defaultAccount ?? byType ?? active[0]).id,
     accountMatchConfidence: "fallback",
   };
 }

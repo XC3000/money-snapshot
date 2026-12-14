@@ -25,7 +25,12 @@ const CATEGORIES: CategoryRecord[] = [
   cat("cat-salary", "Salary", "income"),
 ];
 
-function acct(id: string, name: string, archived = false): AccountRecord {
+function acct(
+  id: string,
+  name: string,
+  archived = false,
+  isDefault = false,
+): AccountRecord {
   return {
     id,
     name,
@@ -33,6 +38,7 @@ function acct(id: string, name: string, archived = false): AccountRecord {
     opening_balance: 0,
     current_balance: 0,
     archived,
+    is_default: isDefault,
     created_at: "2026-01-01T00:00:00Z",
   };
 }
@@ -147,6 +153,22 @@ describe("parseQuickExpense", () => {
   it("uses the remembered default account when no mention", () => {
     assert.equal(parse("80 auto", { defaultAccountId: "acc-cash" }).account?.id, "acc-cash");
     assert.equal(parse("80 auto", { defaultAccountId: "missing" }).account?.id, "acc-hdfc");
+  });
+
+  it("prefers the configured default account over remembered lastAccountId when no mention", () => {
+    const withDefault: AccountRecord[] = [
+      acct("acc-hdfc", "HDFC Bank"),
+      acct("acc-cash", "Cash", false, true),
+      acct("acc-upi", "UPI Wallet"),
+    ];
+    assert.equal(
+      parse("80 auto", { accounts: withDefault, defaultAccountId: "acc-upi" }).account?.id,
+      "acc-cash",
+    );
+    assert.equal(
+      parse("80 @upi auto", { accounts: withDefault, defaultAccountId: "acc-hdfc" }).account?.id,
+      "acc-upi",
+    );
   });
 
   it("reports unmatched hashtags so the UI can offer to create them", () => {

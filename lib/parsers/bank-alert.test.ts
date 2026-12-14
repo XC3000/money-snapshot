@@ -11,6 +11,7 @@ const ACCOUNTS: AccountRecord[] = [
     opening_balance: 0,
     current_balance: 50000,
     archived: false,
+    is_default: false,
     created_at: "2026-01-01T00:00:00Z",
   },
   {
@@ -20,6 +21,7 @@ const ACCOUNTS: AccountRecord[] = [
     opening_balance: 0,
     current_balance: 0,
     archived: false,
+    is_default: false,
     created_at: "2026-01-01T00:00:00Z",
   },
   {
@@ -29,6 +31,7 @@ const ACCOUNTS: AccountRecord[] = [
     opening_balance: 0,
     current_balance: 0,
     archived: false,
+    is_default: false,
     created_at: "2026-01-01T00:00:00Z",
   },
 ];
@@ -315,6 +318,7 @@ test("parseBankAlerts extracts Amazon Pay UPI transaction details receipts accur
       opening_balance: 0,
       current_balance: 25000,
       archived: false,
+      is_default: false,
       created_at: "2026-01-01T00:00:00Z",
     },
   ];
@@ -430,4 +434,18 @@ The transaction on your IndusInd Bank Credit Card ending 7420 for INR 150.00 on 
 
   assert.equal(rows[2].title, "Faraaz Rahman");
   assert.equal(rows[2].amount, 150);
+});
+
+test("parseBankAlerts falls back to the configured default account when no account matches", () => {
+  const withDefault = ACCOUNTS.map((a) =>
+    a.id === "acc-sbi" ? { ...a, is_default: true } : a,
+  );
+  const [row] = parseBankAlerts("Rs.120.00 spent at Tea Shop on 08/12/26.", {
+    accounts: withDefault,
+    categories: CATEGORIES,
+    referenceDate: REFERENCE_DATE,
+  });
+  assert.ok(row);
+  assert.equal(row.accountMatchConfidence, "fallback");
+  assert.equal(row.matchedAccountId, "acc-sbi");
 });

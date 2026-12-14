@@ -84,6 +84,10 @@ function TransactionForm({
     () => accounts.filter((a) => !a.archived || a.id === editing?.account_id),
     [accounts, editing?.account_id],
   );
+  const defaultAccount = useMemo(
+    () => activeAccounts.find((a) => a.is_default) ?? activeAccounts[0],
+    [activeAccounts],
+  );
 
   const [kind, setKind] = useState<TransactionKind>(
     editing?.kind ?? defaultKind,
@@ -91,10 +95,14 @@ function TransactionForm({
   const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
   const [occurredOn, setOccurredOn] = useState(editing?.occurred_on ?? "");
   const [accountId, setAccountId] = useState(
-    editing?.account_id ?? activeAccounts[0]?.id ?? "",
+    editing?.account_id ?? defaultAccount?.id ?? "",
   );
   const [transferAccountId, setTransferAccountId] = useState(
-    editing?.transfer_account_id ?? activeAccounts[1]?.id ?? "",
+    editing?.transfer_account_id ??
+      activeAccounts.find(
+        (a) => a.id !== (editing?.account_id ?? defaultAccount?.id),
+      )?.id ??
+      "",
   );
   const [categoryId, setCategoryId] = useState<string>(
     editing?.category_id ?? "",
@@ -116,13 +124,18 @@ function TransactionForm({
   }, []);
 
   useEffect(() => {
-    if (!accountId && activeAccounts[0]?.id) {
-      setAccountId(activeAccounts[0].id);
+    if (!accountId && defaultAccount?.id) {
+      setAccountId(defaultAccount.id);
     }
-    if (!transferAccountId && activeAccounts[1]?.id) {
-      setTransferAccountId(activeAccounts[1].id);
+    if (!transferAccountId) {
+      const fallbackTo =
+        activeAccounts.find((a) => a.id !== (accountId || defaultAccount?.id))
+          ?.id ?? "";
+      if (fallbackTo) {
+        setTransferAccountId(fallbackTo);
+      }
     }
-  }, [accountId, transferAccountId, activeAccounts]);
+  }, [accountId, transferAccountId, activeAccounts, defaultAccount]);
 
   const kindCategories = useMemo(
     () =>
@@ -470,6 +483,7 @@ function TransactionForm({
                 {activeAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
+                    {a.is_default ? " (Default)" : ""}
                   </option>
                 ))}
               </NativeSelect>
@@ -489,6 +503,7 @@ function TransactionForm({
                 {activeAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
+                    {a.is_default ? " (Default)" : ""}
                   </option>
                 ))}
               </NativeSelect>

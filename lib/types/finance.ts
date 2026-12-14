@@ -16,6 +16,7 @@ export interface AccountRecord {
   opening_balance: number;
   current_balance: number;
   archived: boolean;
+  is_default: boolean;
   created_at: string;
 }
 

@@ -123,6 +123,7 @@ export interface CategoryChangeRequest {
 
 interface QuickAddContextValue {
   accounts: AccountRecord[];
+  syncAccountsLocal: (nextAccounts: AccountRecord[]) => void;
   categories: CategoryRecord[];
   /** All people (incl. archived) for tagging + display. */
   people: PersonRecord[];
@@ -203,6 +204,9 @@ export function QuickAddProvider({
     setPeople((prev) => prev.filter((p) => p.id !== personId));
   }, []);
   const [accounts, setAccounts] = useState<AccountRecord[]>(initialAccounts);
+  const syncAccountsLocal = useCallback((nextAccounts: AccountRecord[]) => {
+    setAccounts(nextAccounts);
+  }, []);
   const [categories, setCategories] =
     useState<CategoryRecord[]>(initialCategories);
   const [isOpen, setIsOpen] = useState(false);
@@ -398,6 +402,7 @@ export function QuickAddProvider({
   const value = useMemo<QuickAddContextValue>(
     () => ({
       accounts,
+      syncAccountsLocal,
       categories,
       people,
       upsertPersonLocal,
@@ -431,6 +436,7 @@ export function QuickAddProvider({
     }),
     [
       accounts,
+      syncAccountsLocal,
       categories,
       people,
       upsertPersonLocal,

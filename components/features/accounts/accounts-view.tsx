@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -8,10 +8,12 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Star,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   saveAccountAction,
+  setDefaultAccountAction,
   toggleArchiveAccountAction,
 } from "@/lib/actions/accounts";
 import { formatINR } from "@/lib/format/currency";
@@ -20,7 +22,9 @@ import type { AccountRecord, AccountType } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { accountTypeValues } from "@/lib/validation/onboarding";
 import { saveAccountSchema } from "@/lib/validation/accounts";
+import { useQuickAdd } from "@/components/features/transactions/quick-add-provider";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { CountUp } from "@/components/ui/count-up";
 import {
   Dialog,
@@ -40,11 +44,27 @@ export function AccountsView({
 }: {
   initialAccounts: AccountRecord[];
 }) {
+  const { syncAccountsLocal } = useQuickAdd();
   const [accounts, setAccounts] = useState<AccountRecord[]>(initialAccounts);
   const [editing, setEditing] = useState<AccountRecord | "new" | null>(null);
 
+  useEffect(() => {
+    setAccounts(initialAccounts);
+  }, [initialAccounts]);
+
+  function commitAccounts(
+    updater: (prev: AccountRecord[]) => AccountRecord[],
+  ) {
+    setAccounts((prev) => {
+      const next = updater(prev);
+      syncAccountsLocal(next);
+      return next;
+    });
+  }
+
   const active = accounts.filter((a) => !a.archived);
   const archived = accounts.filter((a) => a.archived);
+  const defaultAccount = active.find((a) => a.is_default) ?? null;
 
   const assets = active.reduce(
     (sum, a) => sum + Math.max(0, a.current_balance),
@@ -55,19 +75,57 @@ export function AccountsView({
     0,
   );
 
+  async function toggleDefault(account: AccountRecord) {
+    if (account.archived) return;
+    const nextDefaultId = account.is_default ? null : account.id;
+    const snapshot = accounts;
+
+    commitAccounts((prev) =>
+      prev.map((a) => ({
+        ...a,
+        is_default: a.id === nextDefaultId,
+      })),
+    );
+
+    const res = await setDefaultAccountAction(nextDefaultId);
+    if (!res.ok) {
+      commitAccounts(() => snapshot);
+      toast.error(res.error ?? "Could not update default account.");
+      return;
+    }
+
+    toast.success(
+      nextDefaultId
+        ? `${account.name} set as default account`
+        : `${account.name} is no longer the default account`,
+    );
+  }
+
   async function toggleArchive(account: AccountRecord) {
     const nextArchived = !account.archived;
-    setAccounts((prev) =>
+    commitAccounts((prev) =>
       prev.map((a) =>
-        a.id === account.id ? { ...a, archived: nextArchived } : a,
+        a.id === account.id
+          ? {
+              ...a,
+              archived: nextArchived,
+              is_default: nextArchived ? false : a.is_default,
+            }
+          : a,
       ),
     );
 
     const res = await toggleArchiveAccountAction(account.id, nextArchived);
     if (!res.ok) {
-      setAccounts((prev) =>
+      commitAccounts((prev) =>
         prev.map((a) =>
-          a.id === account.id ? { ...a, archived: account.archived } : a,
+          a.id === account.id
+            ? {
+                ...a,
+                archived: account.archived,
+                is_default: account.is_default,
+              }
+            : a,
         ),
       );
       toast.error(res.error ?? "Could not update account.");
@@ -80,22 +138,37 @@ export function AccountsView({
         action: {
           label: "Undo",
           onClick: async () => {
-            setAccounts((prev) =>
+            commitAccounts((prev) =>
               prev.map((a) =>
-                a.id === account.id ? { ...a, archived: account.archived } : a,
+                a.id === account.id
+                  ? {
+                      ...a,
+                      archived: account.archived,
+                      is_default: account.is_default,
+                    }
+                  : a,
               ),
             );
             await toggleArchiveAccountAction(account.id, account.archived);
+            if (nextArchived && account.is_default) {
+              await setDefaultAccountAction(account.id);
+            }
           },
         },
       },
     );
   }
 
+  const countLabel = `${active.length} active ${active.length === 1 ? "account" : "accounts"}`;
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow={`${active.length} active accounts`}
+        eyebrow={
+          defaultAccount
+            ? `${countLabel} · Default: ${defaultAccount.name}`
+            : countLabel
+        }
         title="Accounts"
         action={
           <Button
@@ -150,6 +223,7 @@ export function AccountsView({
             <AccountCard
               key={a.id}
               account={a}
+              onToggleDefault={() => toggleDefault(a)}
               onEdit={() => setEditing(a)}
               onArchive={() => toggleArchive(a)}
             />
@@ -193,12 +267,21 @@ export function AccountsView({
               key={editing === "new" ? "new" : editing.id}
               account={editing === "new" ? null : editing}
               onSaved={(saved) => {
-                setAccounts((prev) => {
+                commitAccounts((prev) => {
                   const exists = prev.some((x) => x.id === saved.id);
                   if (exists) {
-                    return prev.map((x) => (x.id === saved.id ? saved : x));
+                    return prev.map((x) =>
+                      x.id === saved.id
+                        ? saved
+                        : saved.is_default
+                          ? { ...x, is_default: false }
+                          : x,
+                    );
                   }
-                  return [...prev, saved];
+                  const base = saved.is_default
+                    ? prev.map((x) => ({ ...x, is_default: false }))
+                    : prev;
+                  return [...base, saved];
                 });
                 setEditing(null);
               }}
@@ -212,10 +295,12 @@ export function AccountsView({
 
 function AccountCard({
   account,
+  onToggleDefault,
   onEdit,
   onArchive,
 }: {
   account: AccountRecord;
+  onToggleDefault: () => void;
   onEdit: () => void;
   onArchive: () => void;
 }) {
@@ -223,11 +308,16 @@ function AccountCard({
   const Icon = meta.icon;
 
   return (
-    <li className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-5">
+    <li
+      className={cn(
+        "flex flex-col gap-5 rounded-2xl border bg-card p-5 transition-colors",
+        account.is_default ? "border-primary/45" : "border-border",
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span
-            className="flex size-11 items-center justify-center rounded-xl"
+            className="flex size-11 shrink-0 items-center justify-center rounded-xl"
             style={{
               background: `color-mix(in oklch, ${meta.color} 24%, transparent)`,
               color: meta.color,
@@ -236,12 +326,46 @@ function AccountCard({
           >
             <Icon className="size-5" />
           </span>
-          <div className="flex flex-col">
-            <span className="font-medium">{account.name}</span>
+          <div className="flex min-w-0 flex-col">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="truncate font-medium">{account.name}</span>
+              {account.is_default ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  <Star className="size-3 fill-current" aria-hidden="true" />
+                  Default
+                </span>
+              ) : null}
+            </div>
             <span className="text-xs text-muted-foreground">{meta.label}</span>
           </div>
         </div>
-        <div className="flex gap-1">
+        <div className="flex shrink-0 gap-1">
+          <button
+            type="button"
+            onClick={onToggleDefault}
+            aria-pressed={account.is_default}
+            aria-label={
+              account.is_default
+                ? `Remove ${account.name} as default account`
+                : `Set ${account.name} as default account`
+            }
+            title={
+              account.is_default
+                ? "Default account (click to clear)"
+                : "Set as default account"
+            }
+            className={cn(
+              "press flex size-8 items-center justify-center rounded-lg transition-colors",
+              account.is_default
+                ? "bg-primary/12 text-primary hover:bg-primary/20"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <Star
+              className={cn("size-4", account.is_default && "fill-current")}
+              aria-hidden="true"
+            />
+          </button>
           <button
             type="button"
             onClick={onEdit}
@@ -292,6 +416,7 @@ function AccountForm({
   const [opening, setOpening] = useState(
     account ? String(account.opening_balance) : "",
   );
+  const [isDefault, setIsDefault] = useState(account?.is_default ?? false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -304,6 +429,7 @@ function AccountForm({
       name,
       type,
       openingBalance: opening === "" ? 0 : Number(opening),
+      isDefault,
     });
 
     if (!parsed.success) {
@@ -389,6 +515,28 @@ function AccountForm({
           />
         </div>
       </div>
+
+      {!account?.archived ? (
+        <label
+          htmlFor="acc-default"
+          className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-3 text-sm"
+        >
+          <Checkbox
+            id="acc-default"
+            checked={isDefault}
+            onCheckedChange={(checked) => setIsDefault(Boolean(checked))}
+            className="mt-0.5"
+          />
+          <span className="flex flex-col gap-0.5">
+            <span className="font-medium text-foreground">
+              Set as default account
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Used when adding a transaction without choosing an account.
+            </span>
+          </span>
+        </label>
+      ) : null}
 
       {error ? (
         <p role="alert" className="text-sm text-destructive">

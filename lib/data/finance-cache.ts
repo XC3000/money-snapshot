@@ -65,7 +65,7 @@ export async function getCachedShellData(
     supabase
       .from("account_balances")
       .select(
-        "id, name, type, opening_balance, current_balance, archived, created_at",
+        "id, name, type, opening_balance, current_balance, archived, created_at, is_default",
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: true }),
@@ -87,6 +87,7 @@ export async function getCachedShellData(
     ...a,
     opening_balance: Number(a.opening_balance),
     current_balance: Number(a.current_balance),
+    is_default: Boolean(a.is_default),
   }));
 
   const categories: CategoryRecord[] =

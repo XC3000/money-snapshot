@@ -14,6 +14,7 @@ export const saveAccountSchema = z.object({
     .finite("Opening balance must be a valid number.")
     .min(-1_000_000_000, "Balance is out of range.")
     .max(1_000_000_000, "Balance is out of range."),
+  isDefault: z.boolean().optional(),
 });
 
 export type SaveAccountInput = z.infer<typeof saveAccountSchema>;

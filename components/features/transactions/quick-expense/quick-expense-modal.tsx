@@ -186,7 +186,7 @@ function QuickExpenseForm({
       ? "manual"
       : parsed.accountMatchType === "mention"
         ? "mention"
-        : account && account.id === memory.lastAccountId
+        : account && !account.is_default && account.id === memory.lastAccountId
           ? "remembered"
           : "default";
 

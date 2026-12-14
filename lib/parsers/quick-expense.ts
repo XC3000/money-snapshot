@@ -322,6 +322,7 @@ export function parseQuickExpense(
   }
   if (!account) {
     account =
+      accounts.find((a) => a.is_default) ??
       accounts.find((a) => a.id === options.defaultAccountId) ??
       accounts[0] ??
       null;
