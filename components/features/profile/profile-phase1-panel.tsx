@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTheme } from "next-themes";
-import { useRouter } from "next/navigation";
 import {
   Download,
   History,
@@ -29,7 +28,7 @@ import {
   SPLIT_BUCKET_META,
   SPLIT_BUCKET_ORDER,
 } from "@/lib/analytics/budget-split";
-import { createClient } from "@/lib/supabase/client";
+import { signOutAndReload } from "@/lib/auth/sign-out";
 import type { CategoryRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -66,7 +65,6 @@ export function ProfilePhase1Panel({
   initialCategories = [],
   categoryUsage = {},
 }: ProfilePhase1PanelProps) {
-  const router = useRouter();
   const { theme, setTheme } = useTheme();
   const { addCategoryLocal, updateCategoryLocal, removeCategoryLocal } =
     useQuickAdd();
@@ -161,16 +159,13 @@ export function ProfilePhase1Panel({
   async function handleSignOut() {
     setSigningOut(true);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.signOut();
+      const error = await signOutAndReload();
       if (error) {
-        toast.error(error.message);
-        return;
+        toast.error(error);
+        setSigningOut(false);
       }
-      toast.success("Signed out");
-      router.push("/login");
-      router.refresh();
-    } finally {
+      // On success the page is replaced; keep the button in its pending state.
+    } catch {
       setSigningOut(false);
     }
   }

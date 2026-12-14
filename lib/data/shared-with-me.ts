@@ -1,5 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
-import type { SharedExpenseForMe } from "@/lib/types/finance";
+import type {
+  SharedExpenseEvent,
+  SharedExpenseForMe,
+} from "@/lib/types/finance";
 
 /**
  * Expenses other users tagged the signed-in user on (matched by verified
@@ -25,5 +28,18 @@ export async function getSharedWithMe(): Promise<SharedExpenseForMe[]> {
     category_name: (r.category_name as string | null) ?? null,
     share_amount: Number(r.share_amount ?? 0),
     settled_at: (r.settled_at as string | null) ?? null,
+    returned_amount: Number(r.returned_amount ?? 0),
+    settled_amount: Number(r.settled_amount ?? 0),
+    events: Array.isArray(r.events)
+      ? (r.events as Record<string, unknown>[]).map(
+          (ev): SharedExpenseEvent => ({
+            id: String(ev.id ?? ""),
+            kind: ev.kind === "return" ? "return" : "settlement",
+            amount: Number(ev.amount ?? 0),
+            occurred_at: String(ev.occurred_at ?? ""),
+            note: (ev.note as string | null) ?? null,
+          }),
+        )
+      : [],
   }));
 }

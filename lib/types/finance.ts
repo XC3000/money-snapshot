@@ -16,6 +16,7 @@ export interface AccountRecord {
   opening_balance: number;
   current_balance: number;
   archived: boolean;
+  is_default: boolean;
   created_at: string;
 }
 
@@ -35,6 +36,29 @@ export interface SharedSettlementMeta {
   original_occurred_on: string;
   original_total_amount: number;
   settled_at: string;
+  note?: string | null;
+}
+
+export interface TransactionReturnShare {
+  person_id: string;
+  amount: number;
+}
+
+export interface TransactionReturn {
+  id: string;
+  account_id: string;
+  amount: number;
+  occurred_at: string;
+  note: string | null;
+  allocations: TransactionReturnShare[];
+}
+
+export interface TransactionShareSettlement {
+  id: string;
+  person_id: string;
+  amount: number;
+  settled_at: string;
+  note: string | null;
 }
 
 export interface TransactionRecord {
@@ -50,6 +74,10 @@ export interface TransactionRecord {
   created_at: string;
   /** People tagged on this expense with their custom share ("owes me"). */
   shares?: TransactionShare[];
+  /** Timestamped returns/refunds recorded against this expense. */
+  returns?: TransactionReturn[];
+  /** Timestamped partial/full settlements recorded against tagged shares. */
+  settlements?: TransactionShareSettlement[];
   /** Present on read-only expenses auto-debited from another user's settled share. */
   shared_settlement?: SharedSettlementMeta;
 }
@@ -77,6 +105,16 @@ export interface PersonSpendSummary {
   share_total: number;
   outstanding: number;
   last_tagged_on: string | null;
+  returned_total?: number;
+  settled_total?: number;
+}
+
+export interface SharedExpenseEvent {
+  id: string;
+  kind: "return" | "settlement";
+  amount: number;
+  occurred_at: string;
+  note: string | null;
 }
 
 export interface SharedExpenseForMe {
@@ -89,6 +127,9 @@ export interface SharedExpenseForMe {
   category_name: string | null;
   share_amount: number;
   settled_at: string | null;
+  returned_amount?: number;
+  settled_amount?: number;
+  events?: SharedExpenseEvent[];
 }
 
 export type ActivityEntityType =

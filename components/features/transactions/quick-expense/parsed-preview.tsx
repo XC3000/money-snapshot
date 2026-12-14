@@ -458,6 +458,11 @@ function AccountChip({
                 <AIcon className="size-3.5" aria-hidden="true" />
               </span>
               <span className="flex-1 truncate">{a.name}</span>
+              {a.is_default ? (
+                <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                  Default
+                </span>
+              ) : null}
               {value.account?.id === a.id ? (
                 <Check className="size-4 text-primary" aria-hidden="true" />
               ) : (

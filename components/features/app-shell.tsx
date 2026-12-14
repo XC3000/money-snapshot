@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import {
@@ -43,7 +43,7 @@ import { GlobalTransactionSheet } from "@/components/features/transactions/trans
 import { CommandPalette } from "@/components/features/command-palette/command-palette";
 import { BackgroundRefresh } from "@/components/features/navigation/background-refresh";
 import { NavPendingIndicator } from "@/components/features/navigation/nav-pending-indicator";
-import { createClient } from "@/lib/supabase/client";
+import { signOutAndReload } from "@/lib/auth/sign-out";
 import type {
   AccountRecord,
   CategoryRecord,
@@ -70,7 +70,7 @@ const nav = [
     short: "50/30/20",
     icon: Percent,
   },
-  { href: "/import", label: "SMS import", short: "Import", icon: ClipboardPaste },
+  { href: "/import", label: "Message import", short: "Import", icon: ClipboardPaste },
   { href: "/activity", label: "Audit log", short: "Audit", icon: History },
   { href: "/profile", label: "Profile", short: "Profile", icon: UserRound },
 ];
@@ -416,24 +416,19 @@ function UserMenuPopover({
   userEmail?: string | null;
   onOpenCommand: () => void;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   async function handleSignOut() {
     setSigningOut(true);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.signOut();
+      const error = await signOutAndReload();
       if (error) {
-        toast.error(error.message);
-        return;
+        toast.error(error);
+        setSigningOut(false);
       }
-      setOpen(false);
-      toast.success("Signed out");
-      router.push("/login");
-      router.refresh();
-    } finally {
+      // On success the page is replaced; keep the button in its pending state.
+    } catch {
       setSigningOut(false);
     }
   }

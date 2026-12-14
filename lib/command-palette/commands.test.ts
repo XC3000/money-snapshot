@@ -23,6 +23,7 @@ const ACCOUNTS: AccountRecord[] = [
     opening_balance: 50000,
     current_balance: 50000,
     archived: false,
+    is_default: false,
     created_at: "2026-01-01T00:00:00Z",
   },
   {
@@ -32,6 +33,7 @@ const ACCOUNTS: AccountRecord[] = [
     opening_balance: 0,
     current_balance: 0,
     archived: true,
+    is_default: false,
     created_at: "2026-01-01T00:00:00Z",
   },
 ];

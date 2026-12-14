@@ -25,7 +25,12 @@ const CATEGORIES: CategoryRecord[] = [
   cat("cat-salary", "Salary", "income"),
 ];
 
-function acct(id: string, name: string, archived = false): AccountRecord {
+function acct(
+  id: string,
+  name: string,
+  archived = false,
+  isDefault = false,
+): AccountRecord {
   return {
     id,
     name,
@@ -33,6 +38,7 @@ function acct(id: string, name: string, archived = false): AccountRecord {
     opening_balance: 0,
     current_balance: 0,
     archived,
+    is_default: isDefault,
     created_at: "2026-01-01T00:00:00Z",
   };
 }
@@ -149,6 +155,22 @@ describe("parseQuickExpense", () => {
     assert.equal(parse("80 auto", { defaultAccountId: "missing" }).account?.id, "acc-hdfc");
   });
 
+  it("prefers the configured default account over remembered lastAccountId when no mention", () => {
+    const withDefault: AccountRecord[] = [
+      acct("acc-hdfc", "HDFC Bank"),
+      acct("acc-cash", "Cash", false, true),
+      acct("acc-upi", "UPI Wallet"),
+    ];
+    assert.equal(
+      parse("80 auto", { accounts: withDefault, defaultAccountId: "acc-upi" }).account?.id,
+      "acc-cash",
+    );
+    assert.equal(
+      parse("80 @upi auto", { accounts: withDefault, defaultAccountId: "acc-hdfc" }).account?.id,
+      "acc-upi",
+    );
+  });
+
   it("reports unmatched hashtags so the UI can offer to create them", () => {
     const parsed = parse("300 #coffee Latte");
     assert.equal(parsed.unmatchedHashtag, "coffee");
@@ -188,6 +210,23 @@ describe("parseQuickExpense", () => {
     const parsed = parse("90 #food | office snacks");
     assert.equal(parsed.title, "");
     assert.equal(parsed.description, "office snacks");
+  });
+
+  it("strips leading WhatsApp message header and ignores time colons", () => {
+    const input = "[11/12, 00:41] Richard: 330 Myntra";
+    const parsed = parse(input, { referenceDate: new Date(2026, 11, 13, 21, 30, 0) });
+    assert.equal(parsed.amount, 330);
+    assert.equal(parsed.occurredOn, "2026-12-11");
+    assert.equal(parsed.dateMatched, true);
+    assert.equal(parsed.title, "Myntra");
+    assert.deepEqual(tokenText(input, parsed), [
+      "date:[11/12, 00:41]",
+      "amount:330",
+    ]);
+
+    // Time like 11:19 is never misparsed as an amount.
+    const timeOnly = parse("dinner at 11:19 pm");
+    assert.equal(timeOnly.amount, null);
   });
 });
 

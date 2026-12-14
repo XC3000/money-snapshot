@@ -177,9 +177,13 @@ export function PeopleSharePicker({
             onBlur={() => setTimeout(() => setFocused(false), 120)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
-                e.preventDefault();
-                if (suggestions[0]) add(suggestions[0].id);
-                else if (trimmed) setCreating(trimmed);
+                if (suggestions[0]) {
+                  e.preventDefault();
+                  add(suggestions[0].id);
+                } else if (trimmed) {
+                  e.preventDefault();
+                  setCreating(trimmed);
+                }
               }
               if (e.key === "Escape") setQuery("");
             }}

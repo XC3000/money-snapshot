@@ -4,6 +4,9 @@ import type {
   CategoryRecord,
   TransactionKind,
 } from "@/lib/types/finance";
+import { isoToLocalDate } from "./natural-date.ts";
+import { parseQuickExpense, toCategoryName } from "./quick-expense.ts";
+import { parseWhatsAppMessages } from "./whatsapp.ts";
 
 export interface BankImportHints {
   /** Maps card/account last-4 digits (e.g. `"7420"`) -> `account_id`. */
@@ -17,6 +20,12 @@ export interface BankImportHints {
 export interface ParsedBankAlert {
   /** Stable across re-parses: equals `fingerprint`. Use as React key / override key. */
   id: string;
+  /** Whether this came from a bank/UPI alert or a manual WhatsApp/short note. */
+  sourceKind: "bank_alert" | "whatsapp_note";
+  /** WhatsApp sender name when parsed from a WhatsApp message header. */
+  senderLabel: string | null;
+  /** Suggested custom category name from an unmatched `#hashtag` in a note. */
+  suggestedCustomCategoryName: string | null;
   /**
    * Content hash of bank + last4 + kind + amount + date + time + payee. Stable for
    * the same alert, so it detects re-pasted alerts (in-paste and against the DB).
@@ -46,6 +55,10 @@ export interface BankAlertParseOptions {
   accounts: AccountRecord[];
   categories: CategoryRecord[];
   hints?: Partial<BankImportHints>;
+  /** Learned Quick Add keyword -> category_id hints (used for WhatsApp notes). */
+  quickHints?: Record<string, string>;
+  /** Fallback account when no `account.is_default` is configured. */
+  defaultAccountId?: string | null;
   referenceDate?: Date;
 }
 
@@ -258,7 +271,52 @@ function stripEmailBoilerplate(input: string): string {
     .replace(/Minimum\s+Booking\s+Amount\s*:\s*(?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d{1,2})?\.?/gi, " ")
     .replace(/purchases\s+of\s+(?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d{1,2})?\s+and\s+above[^.\n]*\.?/gi, " ")
     .replace(/In\s+case\s+you\s+have\s+not\s+authorized[^]*?(?=(?:The\s+transaction\s+on\s+your|Rs\.?\s*[\d,]|INR\s*[\d,]|Dear\s+Cardholder|$))/gi, " ")
-    .replace(/Trxn\.?\s*not\s+done\s+by\s+you\?[^]*?(?=(?:The\s+transaction\s+on\s+your|Rs\.?\s*[\d,]|INR\s*[\d,]|Dear\s+Cardholder|SBI\s+Card\s+Transaction|$))/gi, " ");
+    .replace(/Trxn\.?\s*not\s+done\s+by\s+you\?[^]*?(?=(?:The\s+transaction\s+on\s+your|Rs\.?\s*[\d,]|INR\s*[\d,]|Dear\s+Cardholder|SBI\s+Card\s+Transaction|$))/gi, " ")
+    .replace(/If\s+not\s+you,\s*(?:please\s+)?(?:call|sms|report|dial)[^\n]*/gi, " ");
+}
+
+const STANDALONE_NOISE_RE =
+  /https?:\/\/|\b(?:available\s+limit|avl\.?\s*(?:bal|lmt|limit)|minimum\s+booking|upi\s+transaction\s+id|amazon\s+reference\s+id|phonepe\s+transaction\s+id|google\s+transaction\s+id|order\s+id|help\s*(?:&|and)\s*faqs|dear\s+cardholder|transaction\s+alert|sms\s+block|call\s+1800|unsubscribe|trxn)\b|\S+@\S+\.\S+|^(?:to\s+me|inbox|subject:?)$/i;
+
+const EMAIL_HEADER_DATE_RE =
+  /^(?:mon|tue|wed|thu|fri|sat|sun),\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i;
+
+function isDateLikeToken(raw: string): boolean {
+  const s = raw.trim();
+  if (/^\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?$/.test(s)) return true;
+  if (/^\d{1,2}[-\s]+[A-Za-z]+(?:[-\s,]+\d{2,4})?$/.test(s)) return true;
+  if (/^[A-Za-z]+\s+\d{1,2}(?:,?\s+\d{2,4})?$/.test(s)) return true;
+  if (/^(?:today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i.test(s)) {
+    return true;
+  }
+  return !/[A-Za-z]{2,}/.test(s);
+}
+
+/**
+ * Fallback payee extractor for alerts that use `on <MERCHANT>` after the date,
+ * such as `spent using ICICI Bank Card XX1004 on 11-Dec-26 on AMAZON PAY IN G.`.
+ */
+function extractOnPayee(chunk: string): string {
+  const re =
+    /\bon\s+(?!your\s|a\/c\s|account\s|card\s)([^.\n]+?)(?=\s+(?:on|via|for|ref|using|from|with|is|avail|avl)\b|\.|,|\n|$)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(chunk)) !== null) {
+    const candidate = match[1].trim();
+    if (!candidate || isDateLikeToken(candidate)) continue;
+    return candidate;
+  }
+  return "";
+}
+
+function isLikelyStandaloneNote(line: string): boolean {
+  const trimmed = line.trim();
+  if (trimmed.length < 3 || trimmed.length > 140) return false;
+  if (OTP_RE.test(trimmed) || NOT_COMPLETED_RE.test(trimmed)) return false;
+  if (STANDALONE_NOISE_RE.test(trimmed) || EMAIL_HEADER_DATE_RE.test(trimmed)) {
+    return false;
+  }
+  if (/\b(?:a\/c|acct|card\s+ending|ending\s+\d{4})\b/i.test(trimmed)) return false;
+  return true;
 }
 
 function parseBankDate(raw: string | undefined, referenceDate: Date): string {
@@ -474,10 +532,11 @@ function resolveAccountMatch(
     }
   }
 
-  // 5. Fallback to same account type (`card` or `bank` or `upi_wallet`), else first active
+  // 5. Fallback to user's default account, else same account type, else first active
+  const defaultAccount = active.find((a) => a.is_default);
   const byType = active.find((a) => a.type === preferredType);
   return {
-    matchedAccountId: (byType ?? active[0]).id,
+    matchedAccountId: (defaultAccount ?? byType ?? active[0]).id,
     accountMatchConfidence: "fallback",
   };
 }
@@ -669,20 +728,19 @@ function splitDateTimeLine(
   };
 }
 
-/**
- * Parses one or multiple Indian bank SMS / email / UPI share-sheet alerts into
- * structured transaction candidates. Completely independent of Quick Add.
- */
-export function parseBankAlerts(
-  rawInput: string,
+function extractBankAlertsFromText(
+  cleanedInput: string,
   options: BankAlertParseOptions,
-): ParsedBankAlert[] {
-  const cleanedInput = stripEmailBoilerplate(rawInput);
-  if (!cleanedInput.trim()) return [];
-
-  const referenceDate = options.referenceDate ?? new Date();
-  const todayIso = toLocalIso(referenceDate);
+  meta: {
+    referenceDate: Date;
+    todayIso: string;
+    fallbackOccurredAt?: string | null;
+    senderLabel?: string | null;
+  },
+): { candidates: Omit<ParsedBankAlert, "id">[]; unmatchedChunks: string[] } {
+  const { referenceDate, todayIso } = meta;
   const candidates: Omit<ParsedBankAlert, "id">[] = [];
+  const unmatchedChunks: string[] = [];
   const consumedSpans: [number, number][] = [];
 
   const isConsumed = (start: number, end: number) =>
@@ -734,8 +792,11 @@ export function parseBankAlerts(
       options.hints,
     );
 
-    const occurredAt = params.occurredAt ?? null;
+    const occurredAt = params.occurredAt ?? meta.fallbackOccurredAt ?? null;
     candidates.push({
+      sourceKind: "bank_alert",
+      senderLabel: meta.senderLabel ?? null,
+      suggestedCustomCategoryName: null,
       fingerprint: buildAlertFingerprint({
         bankLabel,
         last4: params.last4,
@@ -1020,10 +1081,16 @@ export function parseBankAlerts(
       /(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+(?:has\s+been\s+|is\s+)?(debited|credited|spent|paid|sent|withdrawn|received|refunded|deposited)|(debited|credited|spent|paid|sent|withdrawn|received|deposited)\s+(?:with\s+|by\s+|for\s+|of\s+)?(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(
         chunk,
       );
-    if (!amtMatch) continue;
+    if (!amtMatch) {
+      unmatchedChunks.push(chunk);
+      continue;
+    }
 
     const amount = parseAmount(amtMatch[1] ?? amtMatch[4] ?? "0");
-    if (amount <= 0) continue;
+    if (amount <= 0) {
+      unmatchedChunks.push(chunk);
+      continue;
+    }
 
     const fullChunkLower = chunk.toLowerCase();
     const kind: Exclude<TransactionKind, "transfer"> =
@@ -1051,7 +1118,8 @@ export function parseBankAlerts(
         ? /\b(?:from|by|via|vpa)\s+(?!your\s|a\/c\s|account\s)([^.\n]+?)(?:\s+(?:on|to|via|for|ref|using|with|is|avail|avl)\b|\.|,|\n|$)/i
         : /\b(?:at|to|merchant|vpa)\s+(?!your\s|a\/c\s|account\s)([^.\n]+?)(?:\s+(?:on|via|for|ref|using|from|with|is|avail|avl)\b|\.|,|\n|$)/i;
     const payeeMatch = payeeRe.exec(chunk);
-    const rawPayee = payeeMatch?.[1]?.trim() || "Bank transaction";
+    const rawPayee =
+      payeeMatch?.[1]?.trim() || extractOnPayee(chunk) || "Bank transaction";
 
     pushCandidate({
       start: 0,
@@ -1064,6 +1132,244 @@ export function parseBankAlerts(
       occurredAt: parseBankTime(timeMatch?.[1]),
       rawPayee,
     });
+  }
+
+  return { candidates, unmatchedChunks };
+}
+
+const NOTE_INCOME_PREFIX_RE = /^\s*\+/;
+const NOTE_INCOME_WORD_RE =
+  /\b(?:credited|received|refund|refunded|cashback|salary|reimbursed?)\b/i;
+
+function parseWhatsAppNote(
+  rawBody: string,
+  options: BankAlertParseOptions,
+  meta: {
+    sender: string | null;
+    occurredOn: string;
+    occurredAt: string | null;
+    isFuture: boolean;
+    todayIso: string;
+    referenceDate: Date;
+  },
+): Omit<ParsedBankAlert, "id"> | null {
+  const singleLine = rawBody.replace(/\s+/g, " ").trim();
+  if (!singleLine) return null;
+
+  const isIncomePrefix = NOTE_INCOME_PREFIX_RE.test(singleLine);
+  const workingBody = isIncomePrefix ? singleLine.replace(/^\s*\+\s*/, "") : singleLine;
+  const kind: Exclude<TransactionKind, "transfer"> =
+    isIncomePrefix || NOTE_INCOME_WORD_RE.test(workingBody) ? "income" : "expense";
+
+  const noteRefDate = meta.sender
+    ? isoToLocalDate(meta.occurredOn)
+    : meta.referenceDate;
+
+  const parsed = parseQuickExpense(workingBody, {
+    categories: options.categories,
+    accounts: options.accounts,
+    hints: options.quickHints,
+    defaultAccountId: options.defaultAccountId,
+    referenceDate: noteRefDate,
+  });
+
+  if (parsed.amount === null || parsed.amount <= 0 || parsed.amount > 1_000_000_000) {
+    return null;
+  }
+
+  const fallbackTagTitle = parsed.unmatchedHashtag
+    ? toCategoryName(parsed.unmatchedHashtag)
+    : "";
+  const title = (parsed.title || fallbackTagTitle).slice(0, 120).trim();
+  if (!title) return null;
+
+  // Bare numbers without any descriptive words or explicit #tag aren't notes.
+  if (
+    !/[A-Za-z]{2,}/.test(title) &&
+    parsed.categoryMatchType !== "hashtag" &&
+    !parsed.unmatchedHashtag
+  ) {
+    return null;
+  }
+
+  const occurredOn = parsed.dateMatched ? parsed.occurredOn : meta.occurredOn;
+  const dateIssue: ParsedBankAlert["dateIssue"] =
+    occurredOn > meta.todayIso || (!parsed.dateMatched && meta.isFuture)
+      ? "future"
+      : null;
+
+  const matchedAccountId = parsed.account?.id ?? "";
+  const accountMatchConfidence: ParsedBankAlert["accountMatchConfidence"] =
+    parsed.accountMatchType === "mention"
+      ? "exact"
+      : parsed.account
+        ? "fallback"
+        : "none";
+
+  let suggestedCategoryId = "";
+  let categoryConfidence: ParsedBankAlert["categoryConfidence"] = "fallback";
+  let suggestedCustomCategoryName: string | null = null;
+
+  if (kind === "expense") {
+    if (parsed.categoryMatchType === "hashtag" && parsed.category) {
+      suggestedCategoryId = parsed.category.id;
+      categoryConfidence = "remembered";
+    } else if (parsed.unmatchedHashtag) {
+      suggestedCustomCategoryName = toCategoryName(parsed.unmatchedHashtag);
+      categoryConfidence = "keyword";
+    } else {
+      const ruleMatch = resolveSuggestedCategory(
+        options.categories,
+        "expense",
+        title,
+        title,
+        options.hints,
+      );
+      if (ruleMatch.categoryConfidence !== "fallback") {
+        suggestedCategoryId = ruleMatch.suggestedCategoryId;
+        categoryConfidence = ruleMatch.categoryConfidence;
+      } else if (
+        parsed.category &&
+        (parsed.categoryMatchType === "learned" ||
+          parsed.categoryMatchType === "keyword")
+      ) {
+        suggestedCategoryId = parsed.category.id;
+        categoryConfidence =
+          parsed.categoryMatchType === "learned" ? "remembered" : "keyword";
+      } else {
+        suggestedCategoryId = ruleMatch.suggestedCategoryId;
+        categoryConfidence = "fallback";
+      }
+    }
+  } else {
+    const incomeCats = options.categories.filter((c) => c.kind === "income");
+    const tagQuery = parsed.unmatchedHashtag?.trim().toLowerCase();
+    const matchedIncomeTag = tagQuery
+      ? incomeCats.find(
+          (c) =>
+            c.name.trim().toLowerCase() === tagQuery ||
+            c.name.trim().toLowerCase().startsWith(tagQuery),
+        )
+      : undefined;
+    if (matchedIncomeTag) {
+      suggestedCategoryId = matchedIncomeTag.id;
+      categoryConfidence = "remembered";
+    } else if (parsed.unmatchedHashtag) {
+      suggestedCustomCategoryName = toCategoryName(parsed.unmatchedHashtag);
+      categoryConfidence = "keyword";
+    } else {
+      const ruleMatch = resolveSuggestedCategory(
+        options.categories,
+        "income",
+        title,
+        title,
+        options.hints,
+      );
+      suggestedCategoryId = ruleMatch.suggestedCategoryId;
+      categoryConfidence = ruleMatch.categoryConfidence;
+    }
+  }
+
+  return {
+    sourceKind: "whatsapp_note",
+    senderLabel: meta.sender,
+    suggestedCustomCategoryName,
+    fingerprint: buildAlertFingerprint({
+      bankLabel: "whatsapp",
+      last4: null,
+      kind,
+      amount: parsed.amount,
+      occurredOn,
+      occurredAt: meta.occurredAt,
+      rawPayee: title,
+    }),
+    occurredAt: meta.occurredAt,
+    dateIssue,
+    sourceSnippet: singleLine.slice(0, 260),
+    bankLabel: meta.sender ? "WhatsApp" : "Quick note",
+    last4: null,
+    preferredAccountType: parsed.account?.type ?? "bank",
+    kind,
+    amount: parsed.amount,
+    occurredOn,
+    rawPayee: title,
+    title,
+    description: parsed.description.slice(0, 480),
+    matchedAccountId,
+    accountMatchConfidence,
+    suggestedCategoryId,
+    categoryConfidence,
+  };
+}
+
+/**
+ * Parses one or multiple Indian bank SMS / email / UPI share-sheet / WhatsApp
+ * alerts and casual expense notes into structured transaction candidates.
+ */
+export function parseBankAlerts(
+  rawInput: string,
+  options: BankAlertParseOptions,
+): ParsedBankAlert[] {
+  if (!rawInput.trim()) return [];
+
+  const referenceDate = options.referenceDate ?? new Date();
+  const todayIso = toLocalIso(referenceDate);
+  const candidates: Omit<ParsedBankAlert, "id">[] = [];
+
+  const waMessages = parseWhatsAppMessages(rawInput, referenceDate);
+  if (waMessages.length > 0) {
+    for (const msg of waMessages) {
+      const cleanedBody = stripEmailBoilerplate(msg.body);
+      const { candidates: alertHits } = extractBankAlertsFromText(
+        cleanedBody,
+        options,
+        {
+          referenceDate: isoToLocalDate(msg.occurredOn),
+          todayIso,
+          fallbackOccurredAt: msg.occurredAt,
+          senderLabel: msg.sender,
+        },
+      );
+      if (alertHits.length > 0) {
+        candidates.push(...alertHits);
+        continue;
+      }
+      if (OTP_RE.test(msg.body) || NOT_COMPLETED_RE.test(msg.body)) continue;
+      const note = parseWhatsAppNote(msg.body, options, {
+        sender: msg.sender,
+        occurredOn: msg.occurredOn,
+        occurredAt: msg.occurredAt,
+        isFuture: msg.isFuture,
+        todayIso,
+        referenceDate,
+      });
+      if (note) candidates.push(note);
+    }
+  } else {
+    const cleanedInput = stripEmailBoilerplate(rawInput);
+    if (!cleanedInput.trim()) return [];
+
+    const { candidates: alertHits, unmatchedChunks } =
+      extractBankAlertsFromText(cleanedInput, options, {
+        referenceDate,
+        todayIso,
+      });
+    candidates.push(...alertHits);
+
+    for (const chunk of unmatchedChunks) {
+      for (const line of chunk.split(/\r?\n/)) {
+        if (!isLikelyStandaloneNote(line)) continue;
+        const note = parseWhatsAppNote(line, options, {
+          sender: null,
+          occurredOn: todayIso,
+          occurredAt: null,
+          isFuture: false,
+          todayIso,
+          referenceDate,
+        });
+        if (note) candidates.push(note);
+      }
+    }
   }
 
   // Deduplicate by fingerprint (includes the alert time, so two genuine

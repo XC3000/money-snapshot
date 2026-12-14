@@ -8,7 +8,12 @@ import {
   type PersonExpenseRow,
 } from "@/components/features/people/person-detail-view";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { PersonRecord } from "@/lib/types/finance";
+import type {
+  PersonRecord,
+  TransactionReturn,
+  TransactionShare,
+  TransactionShareSettlement,
+} from "@/lib/types/finance";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,6 +28,30 @@ interface RawRow {
     occurred_on: string;
     category_id: string | null;
     account_id: string;
+    created_at: string;
+    transaction_people?: {
+      person_id: string;
+      share_amount: number | string;
+      settled_at: string | null;
+    }[] | null;
+    transaction_returns?: {
+      id: string;
+      account_id: string;
+      amount: number | string;
+      occurred_at: string;
+      note: string | null;
+      transaction_return_shares?: {
+        person_id: string;
+        amount: number | string;
+      }[] | null;
+    }[] | null;
+    transaction_share_settlements?: {
+      id: string;
+      person_id: string;
+      amount: number | string;
+      settled_at: string;
+      note: string | null;
+    }[] | null;
   } | null;
 }
 
@@ -41,7 +70,7 @@ async function PersonData({ params }: { params: Promise<{ id: string }> }) {
     supabase
       .from("transaction_people")
       .select(
-        "share_amount, settled_at, transactions(id, title, amount, occurred_on, category_id, account_id)",
+        "share_amount, settled_at, transactions(id, title, amount, occurred_on, category_id, account_id, created_at, transaction_people(person_id, share_amount, settled_at), transaction_returns(id, account_id, amount, occurred_at, note, transaction_return_shares(person_id, amount)), transaction_share_settlements(id, person_id, amount, settled_at, note))",
       )
       .eq("user_id", session.userId)
       .eq("person_id", id),
@@ -51,16 +80,56 @@ async function PersonData({ params }: { params: Promise<{ id: string }> }) {
 
   const rows: PersonExpenseRow[] = ((sharesRes.data ?? []) as unknown as RawRow[])
     .filter((r) => r.transactions)
-    .map((r) => ({
-      transaction_id: r.transactions!.id,
-      title: r.transactions!.title,
-      amount: Number(r.transactions!.amount),
-      occurred_on: r.transactions!.occurred_on,
-      category_id: r.transactions!.category_id,
-      account_id: r.transactions!.account_id,
-      share_amount: Number(r.share_amount),
-      settled_at: r.settled_at,
-    }))
+    .map((r) => {
+      const tx = r.transactions!;
+      const allShares: TransactionShare[] = (tx.transaction_people ?? []).map(
+        (s) => ({
+          person_id: s.person_id,
+          share_amount: Number(s.share_amount),
+          settled_at: s.settled_at,
+        }),
+      );
+      const returns: TransactionReturn[] = (tx.transaction_returns ?? [])
+        .map((ret) => ({
+          id: ret.id,
+          account_id: ret.account_id,
+          amount: Number(ret.amount),
+          occurred_at: ret.occurred_at,
+          note: ret.note,
+          allocations: (ret.transaction_return_shares ?? []).map((a) => ({
+            person_id: a.person_id,
+            amount: Number(a.amount),
+          })),
+        }))
+        .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
+      const settlements: TransactionShareSettlement[] = (
+        tx.transaction_share_settlements ?? []
+      )
+        .filter((s) => s.person_id === id)
+        .map((s) => ({
+          id: s.id,
+          person_id: s.person_id,
+          amount: Number(s.amount),
+          settled_at: s.settled_at,
+          note: s.note,
+        }))
+        .sort((a, b) => a.settled_at.localeCompare(b.settled_at));
+
+      return {
+        transaction_id: tx.id,
+        title: tx.title,
+        amount: Number(tx.amount),
+        occurred_on: tx.occurred_on,
+        created_at: tx.created_at,
+        category_id: tx.category_id,
+        account_id: tx.account_id,
+        share_amount: Number(r.share_amount),
+        settled_at: r.settled_at,
+        all_shares: allShares,
+        returns,
+        settlements,
+      };
+    })
     .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on));
 
   const person = personRes.data as PersonRecord;

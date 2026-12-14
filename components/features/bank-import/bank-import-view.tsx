@@ -13,6 +13,7 @@ import {
   ClipboardPaste,
   CreditCard,
   Mail,
+  MessageCircle,
   RotateCcw,
   Share2,
   Sparkles,
@@ -44,6 +45,7 @@ import { formatINR } from "@/lib/format/currency";
 import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { formatLocalISODate } from "@/lib/parsers/natural-date";
 import { parseBankAlerts } from "@/lib/parsers/bank-alert";
+import { loadQuickAddMemory, recordQuickAddSave } from "@/lib/quick-add/memory";
 import type { TransactionRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { saveTransactionSchema } from "@/lib/validation/transactions";
@@ -63,12 +65,14 @@ interface RowOverride {
 /** Must match `public/sw.js` (POST share target -> Cache Storage hand-off). */
 const SHARE_CACHE = "paisa-share-target";
 const SHARE_KEY = "/__share/latest";
+export const PENDING_IMPORT_STORAGE_KEY = "paisa_pending_import_text";
 
 const SAMPLE_BANK_THREAD = `The transaction on your IndusInd Bank Credit Card ending 7420 for INR 150.00 on 09-12-2026 11:19:26 pm at Upi Faraaz Rahman is Approved. Available Limit: INR 154,197.58.
 
 Rs.950.00 spent on your SBI Credit Card ending 7093 at ZARA0841955 on 06/12/26. Trxn. not done by you?
 
-Rs.745.00 spent on your SBI Credit Card ending 7093 at FashnearTechnologies on 07/12/26.`;
+[11/12, 00:41] Richard: INR 1,208.78 spent using ICICI Bank Card XX1004 on 11-Dec-26 on AMAZON PAY IN G. Avl Limit: INR 2,53,455.49.
+[11/12, 00:41] Richard: 330 Myntra`;
 
 /**
  * Standalone SMS, Email & PWA Share Target capture view.
@@ -89,6 +93,7 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
   // Keyed by alert fingerprint, so edits survive re-parses of the textarea.
   const [overrides, setOverrides] = useState<Record<string, RowOverride>>({});
   const [hints, setHints] = useState(() => loadBankImportHints());
+  const [quickMemory, setQuickMemory] = useState(() => loadQuickAddMemory());
   const [importedCount, setImportedCount] = useState(0);
   /** Fingerprints the server says are already saved as transactions. */
   const [alreadyImported, setAlreadyImported] = useState<Set<string>>(
@@ -118,11 +123,21 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
           // Cache Storage unavailable; the user can paste instead.
         }
       })();
+    } else if (!initialText) {
+      try {
+        const pending = window.sessionStorage.getItem(PENDING_IMPORT_STORAGE_KEY);
+        if (pending) {
+          window.sessionStorage.removeItem(PENDING_IMPORT_STORAGE_KEY);
+          if (pending.trim()) setRawText(pending);
+        }
+      } catch {
+        // Ignore storage errors cleanly.
+      }
     }
     if (params.size > 0) {
       router.replace("/import", { scroll: false });
     }
-  }, [router]);
+  }, [router, initialText]);
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => !a.archived),
@@ -135,8 +150,10 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
         accounts: activeAccounts,
         categories,
         hints,
+        quickHints: quickMemory.hints,
+        defaultAccountId: quickMemory.lastAccountId,
       }),
-    [rawText, activeAccounts, categories, hints],
+    [rawText, activeAccounts, categories, hints, quickMemory],
   );
 
   const rows = useMemo(
@@ -156,7 +173,9 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
             : kind === alert.kind
               ? alert.suggestedCategoryId
               : "";
-        const customCategoryName = ov.customCategoryName ?? "";
+        const customCategoryName =
+          ov.customCategoryName ??
+          (kind === alert.kind ? (alert.suggestedCustomCategoryName ?? "") : "");
         const isDuplicate = alreadyImported.has(alert.fingerprint);
         const isFuture = occurredOn > todayIso;
         const selected = ov.selected ?? (!isDuplicate && !isFuture);
@@ -273,8 +292,8 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
       const categoryUntouched =
         row.categoryId === row.alert.suggestedCategoryId && !row.customCategoryName;
       memoryToSave.push({
-        last4: row.alert.last4,
-        bankLabel: row.alert.bankLabel,
+        last4: row.alert.sourceKind === "bank_alert" ? row.alert.last4 : null,
+        bankLabel: row.alert.sourceKind === "bank_alert" ? row.alert.bankLabel : null,
         accountId: check.data.accountId,
         parsedTitle: row.alert.title,
         rawPayee: row.alert.rawPayee,
@@ -398,7 +417,22 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
         rememberBankImportSelections(
           memoryToSave.filter((_, idx) => res.outcomes?.[idx]?.status === "inserted"),
         );
+        selectedRows.forEach((row, idx) => {
+          if (
+            row.alert.sourceKind === "whatsapp_note" &&
+            row.kind === "expense" &&
+            res.outcomes?.[idx]?.status === "inserted"
+          ) {
+            recordQuickAddSave({
+              title: row.title.trim(),
+              categoryId: row.categoryId || null,
+              accountId: row.accountId,
+              learnCategory: Boolean(row.categoryId),
+            });
+          }
+        });
         setHints(loadBankImportHints());
+        setQuickMemory(loadQuickAddMemory());
         setAlreadyImported((prev) => {
           const next = new Set(prev);
           for (const { importFingerprint } of requestEntries) {
@@ -443,8 +477,8 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        eyebrow="PWA Share Sheet & Mail Capture"
-        title="SMS & Email Import"
+        eyebrow="PWA Share Sheet & Chat Capture"
+        title="SMS, WhatsApp & Email Import"
         action={
           <Link
             href="/transactions"
@@ -463,8 +497,8 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Share2 className="size-3.5 text-primary" aria-hidden="true" />
             <span>
-              Share straight to Paisa from your phone, or paste 1+ bank SMS /
-              email alerts below.
+              Share straight to Paisa from your phone, or paste bank SMS, email
+              alerts, and WhatsApp messages below.
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -513,8 +547,8 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
           value={rawText}
           onChange={(e) => setRawText(e.target.value)}
           rows={5}
-          placeholder="Paste bank SMS or email alerts here (IndusInd, SBI Card, HDFC, ICICI, Axis, UPI alerts—single or entire Gmail threads)…"
-          aria-label="Bank SMS or email text"
+          placeholder="Paste bank SMS, email alerts, or WhatsApp messages (e.g. [11/12, 00:41] Richard: 330 Myntra)…"
+          aria-label="Bank SMS, WhatsApp, or email text"
           className="font-mono text-xs leading-relaxed sm:text-[13px]"
         />
 
@@ -582,13 +616,23 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
           <ul className="flex flex-col gap-3">
             {rows.map((row) => {
               const kindCats = categories.filter((c) => c.kind === row.kind);
-              const badgeLabel = row.alert.bankLabel
-                ? row.alert.last4
-                  ? `${row.alert.bankLabel} ••••${row.alert.last4}`
-                  : row.alert.bankLabel
-                : row.alert.last4
-                  ? `Card/A/c ••••${row.alert.last4}`
-                  : "Detected alert";
+              const isWhatsAppNote = row.alert.sourceKind === "whatsapp_note";
+              const selectedAccount = activeAccounts.find((a) => a.id === row.accountId);
+              const isDefaultAccountMatch =
+                row.alert.accountMatchConfidence === "fallback" &&
+                Boolean(selectedAccount?.is_default) &&
+                row.alert.matchedAccountId === selectedAccount?.id;
+              const badgeLabel = isWhatsAppNote
+                ? row.alert.senderLabel
+                  ? `WhatsApp · ${row.alert.senderLabel}`
+                  : "Quick note"
+                : row.alert.bankLabel
+                  ? row.alert.last4
+                    ? `${row.alert.bankLabel} ••••${row.alert.last4}`
+                    : row.alert.bankLabel
+                  : row.alert.last4
+                    ? `Card/A/c ••••${row.alert.last4}`
+                    : "Detected alert";
 
               return (
                 <li
@@ -611,10 +655,17 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
                         }
                       />
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
-                        <CreditCard
-                          className="size-3.5 text-muted-foreground"
-                          aria-hidden="true"
-                        />
+                        {isWhatsAppNote ? (
+                          <MessageCircle
+                            className="size-3.5 text-primary"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <CreditCard
+                            className="size-3.5 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )}
                         {badgeLabel}
                       </span>
                       {row.alert.accountMatchConfidence === "remembered" ||
@@ -625,6 +676,10 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
                       ) : row.alert.accountMatchConfidence === "bank" ? (
                         <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
                           Matched by bank
+                        </span>
+                      ) : isDefaultAccountMatch ? (
+                        <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
+                          Default account
                         </span>
                       ) : null}
                       {row.isDuplicate ? (
@@ -813,8 +868,10 @@ export function BankImportView({ initialText = "" }: { initialText?: string }) {
         </section>
       ) : rawText.trim().length > 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-card/60 p-6 text-center text-sm text-muted-foreground">
-          No bank or UPI transaction alert matched that text yet — make sure the
-          amount (`INR` / `Rs.` / `₹`) and debit/credit phrase are included.
+          No transaction matched that text yet — paste a bank/UPI alert or a
+          short note with an amount and payee (e.g.{" "}
+          <code className="font-mono text-xs text-foreground">330 Myntra</code>
+          ).
         </div>
       ) : null}
     </div>

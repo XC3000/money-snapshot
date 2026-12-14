@@ -73,6 +73,47 @@ describe("settledSharedToTransactions", () => {
     assert.equal(tx.shared_settlement?.original_occurred_on, "2026-12-10");
     assert.equal(tx.shared_settlement?.original_total_amount, 300);
   });
+
+  it("emits individual debits for partial settlements and excludes returned amounts", () => {
+    const rows: SharedExpenseForMe[] = [
+      {
+        share_id: "s-partial",
+        owner_id: "00000000-0000-0000-0000-000000000001",
+        owner_name: "Richard",
+        title: "Amazon order",
+        occurred_on: "2026-12-10",
+        total_amount: 1000,
+        category_name: "Food & Dining",
+        share_amount: 1000,
+        returned_amount: 200,
+        settled_amount: 500,
+        settled_at: null,
+        events: [
+          {
+            id: "ret-1",
+            kind: "return",
+            amount: 200,
+            occurred_at: "2026-12-12T10:00:00",
+            note: "Returned item",
+          },
+          {
+            id: "set-1",
+            kind: "settlement",
+            amount: 500,
+            occurred_at: "2026-12-14T15:30:00",
+            note: "GPay",
+          },
+        ],
+      },
+    ];
+
+    const result = settledSharedToTransactions(rows, CATEGORIES);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].id, "shared-s-partial-set-1");
+    assert.equal(result[0].amount, 500);
+    assert.equal(result[0].occurred_on, "2026-12-14");
+    assert.equal(result[0].shared_settlement?.note, "GPay");
+  });
 });
 
 describe("mergeSettledSharedTransactions", () => {
