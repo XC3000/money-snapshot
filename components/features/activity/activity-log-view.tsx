@@ -37,6 +37,27 @@ function actionMeta(action: string, status: ActivityLogStatus) {
       tone: "bg-destructive/12 text-destructive",
     };
   }
+  if (action === "transaction.return_added") {
+    return {
+      label: "Return",
+      icon: RotateCcw,
+      tone: "bg-income/12 text-income",
+    };
+  }
+  if (action === "transaction.return_deleted" || action === "person.share_settlement_deleted") {
+    return {
+      label: "Removed",
+      icon: Trash2,
+      tone: "bg-expense/12 text-expense",
+    };
+  }
+  if (action === "person.share_settled" || action === "person.share_partial_settled" || action === "person.settled_all") {
+    return {
+      label: "Settled",
+      icon: CheckCircle2,
+      tone: "bg-income/12 text-income",
+    };
+  }
   if (action.endsWith(".deleted")) {
     return {
       label: "Deleted",

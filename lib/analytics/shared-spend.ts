@@ -30,13 +30,51 @@ export function settledSharedToTransactions(
 
   const out: TransactionRecord[] = [];
   for (const row of sharedRows) {
-    if (!row.settled_at) continue;
-    const shareAmount = Math.round(Number(row.share_amount) * 100) / 100;
-    if (!Number.isFinite(shareAmount) || shareAmount <= 0) continue;
-
     const matchedCategory = row.category_name
       ? categoryByName.get(row.category_name.trim().toLowerCase())
       : undefined;
+    const settlementEvents = (row.events ?? []).filter(
+      (ev) => ev.kind === "settlement" && Number(ev.amount) > 0,
+    );
+
+    if (settlementEvents.length > 0) {
+      for (const ev of settlementEvents) {
+        const paidAmount = Math.round(Number(ev.amount) * 100) / 100;
+        if (!Number.isFinite(paidAmount) || paidAmount <= 0) continue;
+        out.push({
+          id: `shared-${row.share_id}-${ev.id}`,
+          account_id: "",
+          category_id: matchedCategory?.id ?? null,
+          kind: "expense",
+          amount: paidAmount,
+          occurred_on: toLocalDateISO(ev.occurred_at, row.occurred_on),
+          title: row.title?.trim()
+            ? row.title.trim()
+            : (row.category_name ?? `Shared expense with ${row.owner_name}`),
+          description: null,
+          transfer_account_id: null,
+          created_at: ev.occurred_at,
+          shared_settlement: {
+            share_id: row.share_id,
+            owner_name: row.owner_name,
+            category_name: row.category_name,
+            original_occurred_on: row.occurred_on,
+            original_total_amount: Number(row.total_amount),
+            settled_at: ev.occurred_at,
+            note: ev.note,
+          },
+        });
+      }
+      continue;
+    }
+
+    if (!row.settled_at) continue;
+    const settledAmt =
+      row.settled_amount !== undefined
+        ? Number(row.settled_amount)
+        : Number(row.share_amount) - Number(row.returned_amount ?? 0);
+    const shareAmount = Math.round(settledAmt * 100) / 100;
+    if (!Number.isFinite(shareAmount) || shareAmount <= 0) continue;
 
     out.push({
       id: `shared-${row.share_id}`,

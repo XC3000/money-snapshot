@@ -22,9 +22,11 @@ export function SharedWithMePanel({
 }) {
   if (rows.length === 0) return null;
 
-  const youOwe = rows
-    .filter((r) => !r.settled_at)
-    .reduce((sum, r) => sum + r.share_amount, 0);
+  const youOwe = rows.reduce((sum, r) => {
+    const net = Math.max(0, r.share_amount - (r.returned_amount ?? 0));
+    const paid = r.settled_amount ?? (r.settled_at ? net : 0);
+    return sum + Math.max(0, net - paid);
+  }, 0);
   const settledCount = rows.filter((r) => Boolean(r.settled_at)).length;
   const unsettledCount = rows.length - settledCount;
   const helperText =
@@ -70,6 +72,10 @@ export function SharedWithMePanel({
 
       <ul className="flex flex-col divide-y divide-border">
         {visible.map((r) => {
+          const returned = r.returned_amount ?? 0;
+          const netShare = Math.max(0, r.share_amount - returned);
+          const paid = r.settled_amount ?? (r.settled_at ? netShare : 0);
+          const remaining = Math.max(0, netShare - paid);
           const settledDate = r.settled_at
             ? new Date(r.settled_at).toLocaleDateString("en-IN", {
                 day: "numeric",
@@ -92,17 +98,23 @@ export function SharedWithMePanel({
                     <span className="shrink-0 rounded-full bg-expense/12 px-2 py-0.5 text-[10px] font-semibold text-expense">
                       Settled by {r.owner_name}
                     </span>
+                  ) : paid > 0 && remaining > 0 ? (
+                    <span className="shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                      Partial
+                    </span>
                   ) : null}
                 </div>
-                <span className="truncate text-xs text-muted-foreground">
+                <span className="truncate text-xs text-muted-foreground tabular-nums">
                   {r.settled_at
                     ? `Added by ${r.owner_name} · Paid ${settledDate} · Expense ${origDate} (total ${formatINR(r.total_amount)})`
                     : `Added by ${r.owner_name} · ${origDate} · total ${formatINR(r.total_amount)}`}
+                  {returned > 0 ? ` · −${formatINR(returned)} ret` : ""}
+                  {paid > 0 && !r.settled_at ? ` · ${formatINR(paid)} paid` : ""}
                 </span>
               </div>
               <div className="flex flex-col items-end">
                 <span className="num text-sm font-semibold text-expense tabular-nums">
-                  {formatINR(r.share_amount)}
+                  {formatINR(r.settled_at ? paid : remaining)}
                 </span>
                 <span className="text-[11px] text-muted-foreground">
                   {r.settled_at ? "Paid · Debited" : "Your share"}

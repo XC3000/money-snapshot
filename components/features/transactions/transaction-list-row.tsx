@@ -9,7 +9,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { getSpendAmount, settledShareTotal } from "@/lib/analytics/spend";
+import {
+  getPersonShareBreakdown,
+  getSpendAmount,
+  returnedTotal,
+  settledShareTotal,
+} from "@/lib/analytics/spend";
 import { formatINR } from "@/lib/format/currency";
 import { getCategoryIcon, resolveCategoryColor } from "@/lib/format/icons";
 import { VAULT_REDUCED_TRANSITION } from "@/lib/motion";
@@ -42,11 +47,14 @@ export function TransactionListRow({
     useQuickAdd();
   const shares = tx.kind === "expense" ? (tx.shares ?? []) : [];
   const owed = shares.reduce(
-    (sum, s) => (s.settled_at ? sum : sum + s.share_amount),
+    (sum, s) =>
+      sum + Math.max(0, getPersonShareBreakdown(tx, s.person_id).remaining),
     0,
   );
+  const returned = returnedTotal(tx);
   const settled = settledShareTotal(tx);
-  const displayAmount = settled > 0 ? getSpendAmount(tx) : tx.amount;
+  const displayAmount =
+    returned > 0 || settled > 0 ? getSpendAmount(tx) : tx.amount;
   const taggedNames = shares
     .map((s) => people.find((p) => p.id === s.person_id)?.name)
     .filter((n): n is string => Boolean(n));
@@ -206,12 +214,14 @@ export function TransactionListRow({
         {tx.kind === "income" ? "+" : ""}
         {formatINR(displayAmount)}
       </motion.span>
-      {settled > 0 ? (
+      {returned > 0 || settled > 0 ? (
         <span
           className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
-          title={`You paid ${formatINR(displayAmount)} of ${formatINR(tx.amount)}; ${formatINR(settled)} was paid back`}
+          title={`Net spend ${formatINR(displayAmount)} of ${formatINR(tx.amount)}${returned > 0 ? ` (${formatINR(returned)} returned)` : ""}${settled > 0 ? ` (${formatINR(settled)} paid back)` : ""}`}
         >
-          {formatINR(tx.amount)} total · {formatINR(settled)} settled
+          {formatINR(tx.amount)} total
+          {returned > 0 ? ` · −${formatINR(returned)} ret` : ""}
+          {settled > 0 ? ` · ${formatINR(settled)} settled` : ""}
         </span>
       ) : sharedMeta ? (
         <span

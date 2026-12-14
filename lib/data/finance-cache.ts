@@ -273,5 +273,7 @@ export async function getCachedPeopleSummary(
     share_total: Number(r.share_total ?? 0),
     outstanding: Number(r.outstanding ?? 0),
     last_tagged_on: (r.last_tagged_on as string | null) ?? null,
+    returned_total: Number(r.returned_total ?? 0),
+    settled_total: Number(r.settled_total ?? 0),
   }));
 }

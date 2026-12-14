@@ -1,20 +1,42 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Pencil,
+  RotateCcw,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { logFailedMutationAction } from "@/lib/actions/activity";
+import {
+  deleteSettlementAction,
+} from "@/lib/actions/people";
 import { saveTransactionAction } from "@/lib/actions/transactions";
+import { getPersonShareBreakdown, returnedTotal } from "@/lib/analytics/spend";
 import { formatINR } from "@/lib/format/currency";
 import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
-import type { TransactionKind, TransactionRecord } from "@/lib/types/finance";
+import type {
+  TransactionKind,
+  TransactionRecord,
+  TransactionReturn,
+  TransactionShareSettlement,
+} from "@/lib/types/finance";
 import { saveTransactionSchema } from "@/lib/validation/transactions";
+import {
+  DeleteReturnDialog,
+  type DeleteReturnTarget,
+} from "@/components/features/people/delete-return-dialog";
+import { ReturnDialog, type ReturnDialogTarget } from "@/components/features/people/return-dialog";
+import {
+  SettleShareDialog,
+  type SettleShareTarget,
+} from "@/components/features/people/settle-share-dialog";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { NativeSelect, Segmented } from "@/components/ui/fields";
@@ -39,6 +61,17 @@ import { useBudgetSplit } from "@/components/features/budget-split/budget-split-
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function formatTimestampShort(iso: string) {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export function GlobalTransactionSheet() {
@@ -69,9 +102,11 @@ function TransactionForm({
   defaultKind: TransactionKind;
   onDone: () => void;
 }) {
+  const router = useRouter();
   const {
     accounts,
     categories,
+    people,
     addCategoryLocal,
     emitTransactionEvent,
     requestDeleteTransaction,
@@ -116,6 +151,20 @@ function TransactionForm({
         personId: s.person_id,
         amount: String(s.share_amount),
       })) ?? [],
+  );
+  const [returns, setReturns] = useState<TransactionReturn[]>(
+    () => editing?.returns ?? [],
+  );
+  const [settlements, setSettlements] = useState<TransactionShareSettlement[]>(
+    () => editing?.settlements ?? [],
+  );
+  const [returnTarget, setReturnTarget] = useState<ReturnDialogTarget | null>(
+    null,
+  );
+  const [deleteReturnTarget, setDeleteReturnTarget] =
+    useState<DeleteReturnTarget | null>(null);
+  const [settleTarget, setSettleTarget] = useState<SettleShareTarget | null>(
+    null,
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -221,6 +270,14 @@ function TransactionForm({
       return;
     }
 
+    const existingReturned = returnedTotal({ kind, returns });
+    if (kind === "expense" && parsed.data.amount < existingReturned) {
+      setError(
+        `Amount cannot be less than ${formatINR(existingReturned)} already recorded in returns.`,
+      );
+      return;
+    }
+
     const previousTransaction = editing ?? undefined;
     const tempId = editing?.id ?? `temp-${Date.now()}`;
     const optimisticTx: TransactionRecord = {
@@ -252,6 +309,8 @@ function TransactionForm({
                   ?.settled_at ?? null,
             }))
           : [],
+      returns: parsed.data.kind === "expense" ? returns : [],
+      settlements: parsed.data.kind === "expense" ? settlements : [],
     };
 
     const kindLabel =
@@ -559,6 +618,240 @@ function TransactionForm({
           />
         ) : null}
 
+        {editing && editing.kind === "expense" && kind === "expense" ? (
+          (() => {
+            const totalRet = returnedTotal({ kind: "expense", returns });
+            const maxRet = Math.max(0, editing.amount - totalRet);
+            const currentShares = editing.shares ?? [];
+            const settleablePeople = currentShares
+              .map((s) => {
+                const p = people.find((person) => person.id === s.person_id);
+                const bd = getPersonShareBreakdown(
+                  { shares: currentShares, returns, settlements },
+                  s.person_id,
+                );
+                return p && bd.remaining > 0 ? { person: p, breakdown: bd } : null;
+              })
+              .filter((x): x is NonNullable<typeof x> => x !== null);
+
+            const emitChildChange = (
+              nextReturns: TransactionReturn[],
+              nextSettlements: TransactionShareSettlement[],
+            ) => {
+              emitTransactionEvent({
+                type: "commit",
+                transaction: {
+                  ...editing,
+                  returns: nextReturns,
+                  settlements: nextSettlements,
+                },
+              });
+              router.refresh();
+            };
+
+            return (
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-muted/35 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col">
+                    <span className="text-xs font-semibold text-foreground">
+                      Returns &amp; settlements
+                    </span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {totalRet > 0
+                        ? `Order ${formatINR(editing.amount)} − ${formatINR(totalRet)} returned = ${formatINR(Math.max(0, editing.amount - totalRet))} net`
+                        : "Track partial refunds or repayments with timestamps"}
+                    </span>
+                  </div>
+                  {maxRet > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReturnTarget({
+                          transactionId: editing.id,
+                          title: editing.title || "Expense",
+                          originalAmount: editing.amount,
+                          accountId: editing.account_id,
+                          shares: currentShares,
+                          returns,
+                        })
+                      }
+                      className="press inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                    >
+                      <RotateCcw className="size-3" aria-hidden="true" />
+                      Record return
+                    </button>
+                  ) : null}
+                </div>
+
+                {settleablePeople.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {settleablePeople.map(({ person: p, breakdown }) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          setSettleTarget({
+                            transactionId: editing.id,
+                            title: editing.title || "Expense",
+                            person: p,
+                            originalShare: breakdown.originalShare,
+                            returned: breakdown.returned,
+                            netShare: breakdown.netShare,
+                            settled: breakdown.settled,
+                            remaining: breakdown.remaining,
+                          })
+                        }
+                        className="press inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/10"
+                      >
+                        <Wallet className="size-3" aria-hidden="true" />
+                        Settle {p.name} ({formatINR(breakdown.remaining)})
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                {returns.length > 0 || settlements.length > 0 ? (
+                  <ul className="flex flex-col gap-1.5 border-t border-border/70 pt-2 text-xs">
+                    {returns.map((ret) => {
+                      const acc = accounts.find((a) => a.id === ret.account_id);
+                      return (
+                        <li
+                          key={ret.id}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <div className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate font-medium">
+                              Return −{formatINR(ret.amount)}
+                              {acc ? ` → ${acc.name}` : ""}
+                            </span>
+                            <span className="truncate text-[11px] text-muted-foreground">
+                              {formatTimestampShort(ret.occurred_at)}
+                              {ret.note ? ` · ${ret.note}` : ""}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReturnTarget({
+                                  transactionId: editing.id,
+                                  title: editing.title || "Expense",
+                                  originalAmount: editing.amount,
+                                  accountId: editing.account_id,
+                                  shares: currentShares,
+                                  returns,
+                                  editingReturn: ret,
+                                })
+                              }
+                              aria-label="Edit return"
+                              className="press flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                            >
+                              <Pencil className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteReturnTarget({
+                                  transactionId: editing.id,
+                                  returnRecord: ret,
+                                  title: editing.title || "Expense",
+                                })
+                              }
+                              aria-label="Remove return"
+                              className="press flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <Trash2 className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                    {settlements.map((s) => {
+                      const p = people.find((person) => person.id === s.person_id);
+                      return (
+                        <li
+                          key={s.id}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <div className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate font-medium text-income">
+                              Paid {formatINR(s.amount)}
+                              {p ? ` by ${p.name}` : ""}
+                            </span>
+                            <span className="truncate text-[11px] text-muted-foreground">
+                              {formatTimestampShort(s.settled_at)}
+                              {s.note ? ` · ${s.note}` : ""}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const prev = settlements;
+                              const next = settlements.filter(
+                                (item) => item.id !== s.id,
+                              );
+                              setSettlements(next);
+                              const res = await deleteSettlementAction(s.id);
+                              if (!res.ok) {
+                                setSettlements(prev);
+                                toast.error(
+                                  res.error ?? "Could not remove settlement.",
+                                );
+                                return;
+                              }
+                              toast.success("Payment removed");
+                              emitChildChange(returns, next);
+                            }}
+                            aria-label="Remove settlement"
+                            className="press flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="size-3" aria-hidden="true" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+
+                <ReturnDialog
+                  target={returnTarget}
+                  onClose={() => setReturnTarget(null)}
+                  onSaved={(record) => {
+                    const exists = returns.some((r) => r.id === record.id);
+                    const next = exists
+                      ? returns.map((r) => (r.id === record.id ? record : r))
+                      : [...returns, record];
+                    setReturns(next);
+                    emitChildChange(next, settlements);
+                  }}
+                />
+
+                <DeleteReturnDialog
+                  target={deleteReturnTarget}
+                  onClose={() => setDeleteReturnTarget(null)}
+                  onDeleted={({ returnRecord }) => {
+                    const next = returns.filter(
+                      (r) => r.id !== returnRecord.id,
+                    );
+                    setReturns(next);
+                    emitChildChange(next, settlements);
+                  }}
+                />
+
+                <SettleShareDialog
+                  target={settleTarget}
+                  onClose={() => setSettleTarget(null)}
+                  onSaved={(record) => {
+                    const next = [...settlements, record];
+                    setSettlements(next);
+                    emitChildChange(returns, next);
+                  }}
+                />
+              </div>
+            );
+          })()
+        ) : null}
+
         <div className="flex flex-col gap-2">
           <Label htmlFor="tx-title">Title</Label>
           <Input
@@ -581,6 +874,16 @@ function TransactionForm({
             value={description}
             maxLength={500}
             onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
             placeholder="Extra context, items, split info, UPI ref…"
             rows={3}
           />

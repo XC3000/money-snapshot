@@ -346,6 +346,11 @@ function PersonCard({
           <dd className="num text-sm font-medium tabular-nums">
             {formatINR(s.share_total)}
           </dd>
+          {(s.returned_total ?? 0) > 0 ? (
+            <dd className="text-[11px] text-muted-foreground tabular-nums">
+              −{formatINR(s.returned_total ?? 0)} ret
+            </dd>
+          ) : null}
         </div>
       </dl>
 
