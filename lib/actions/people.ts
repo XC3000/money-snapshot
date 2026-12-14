@@ -80,10 +80,36 @@ export async function savePersonAction(
     return { ok: false, error: "That's your own email." };
   }
 
+  let updateFields: { name: string; email?: string | null } = payload;
+
+  if (parsed.data.id) {
+    const { data: existing } = await supabase
+      .from("people")
+      .select(PERSON_SELECT)
+      .eq("id", parsed.data.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (existing?.linked_user_id) {
+      const existingEmail = existing.email?.toLowerCase() ?? null;
+      const nextEmail = payload.email?.toLowerCase() ?? null;
+      if (existingEmail !== nextEmail) {
+        invalidatePeople(user.id);
+        return {
+          ok: false,
+          person: existing as PersonRecord,
+          error:
+            "Email cannot be changed once this person is verified on Paisa.",
+        };
+      }
+      updateFields = { name: payload.name };
+    }
+  }
+
   const query = parsed.data.id
     ? supabase
         .from("people")
-        .update(payload)
+        .update(updateFields)
         .eq("id", parsed.data.id)
         .eq("user_id", user.id)
     : supabase.from("people").insert({ user_id: user.id, ...payload });

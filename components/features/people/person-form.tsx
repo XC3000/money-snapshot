@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { savePersonAction } from "@/lib/actions/people";
 import type { PersonRecord } from "@/lib/types/finance";
@@ -25,8 +25,12 @@ export function PersonForm({
   defaultName?: string;
   onSaved: (person: PersonRecord) => void;
 }) {
-  const [name, setName] = useState(person?.name ?? defaultName);
-  const [email, setEmail] = useState(person?.email ?? "");
+  const [syncedPerson, setSyncedPerson] = useState<PersonRecord | null>(null);
+  const currentPerson = syncedPerson ?? person;
+  const isEmailLocked = Boolean(currentPerson?.linked_user_id);
+
+  const [name, setName] = useState(currentPerson?.name ?? defaultName);
+  const [email, setEmail] = useState(currentPerson?.email ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -35,7 +39,12 @@ export function PersonForm({
     e.stopPropagation();
     setError(null);
 
-    const parsed = savePersonSchema.safeParse({ id: person?.id, name, email });
+    const submittedEmail = isEmailLocked ? (currentPerson?.email ?? "") : email;
+    const parsed = savePersonSchema.safeParse({
+      id: currentPerson?.id,
+      name,
+      email: submittedEmail,
+    });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Check the details.");
       return;
@@ -45,13 +54,19 @@ export function PersonForm({
     try {
       const res = await savePersonAction(parsed.data);
       if (!res.ok || !res.person) {
+        if (res.person?.linked_user_id) {
+          setSyncedPerson(res.person);
+          setEmail(res.person.email ?? "");
+        }
         setError(res.error ?? "Could not save person.");
         return;
       }
       const linkedNow =
-        Boolean(res.person.linked_user_id) && !person?.linked_user_id;
+        Boolean(res.person.linked_user_id) && !currentPerson?.linked_user_id;
       toast.success(
-        person ? `${res.person.name} updated` : `${res.person.name} added`,
+        currentPerson
+          ? `${res.person.name} updated`
+          : `${res.person.name} added`,
         linkedNow
           ? {
               description: `${res.person.name} is on Paisa — you've been added to their people too.`,
@@ -70,11 +85,12 @@ export function PersonForm({
     <form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle className="font-heading">
-          {person ? "Edit person" : "Add person"}
+          {currentPerson ? "Edit person" : "Add person"}
         </DialogTitle>
         <DialogDescription>
-          Saved as a contact you can tag on expenses. If they sign up with this
-          email, they&apos;ll see the expenses you tag them on.
+          {isEmailLocked
+            ? "This person is verified on Paisa. You can update their name here, while their email stays locked."
+            : "Saved as a contact you can tag on expenses. If they sign up with this email, they'll see the expenses you tag them on."}
         </DialogDescription>
       </DialogHeader>
 
@@ -92,9 +108,20 @@ export function PersonForm({
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="person-email">
-          Email <span className="text-muted-foreground">(optional)</span>
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="person-email">
+            Email{" "}
+            {!isEmailLocked ? (
+              <span className="text-muted-foreground">(optional)</span>
+            ) : null}
+          </Label>
+          {isEmailLocked ? (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              <Lock className="size-3" aria-hidden="true" />
+              Verified
+            </span>
+          ) : null}
+        </div>
         <Input
           id="person-email"
           type="email"
@@ -102,10 +129,16 @@ export function PersonForm({
           autoComplete="off"
           value={email}
           maxLength={254}
+          disabled={isEmailLocked}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="aarav@example.com"
           className="h-10"
         />
+        {isEmailLocked ? (
+          <p className="text-xs text-muted-foreground">
+            Email cannot be changed once this person is verified on Paisa.
+          </p>
+        ) : null}
       </div>
 
       {error ? (
@@ -119,7 +152,7 @@ export function PersonForm({
           {pending ? (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           ) : null}
-          {person ? "Save changes" : "Add person"}
+          {currentPerson ? "Save changes" : "Add person"}
         </Button>
       </div>
     </form>
