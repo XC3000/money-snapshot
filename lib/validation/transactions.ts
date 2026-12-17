@@ -6,6 +6,7 @@ export const transactionKindValues = ["income", "expense", "transfer"] as const;
 export const saveTransactionSchema = z
   .object({
     id: z.string().uuid().optional(),
+    clientRequestId: z.string().uuid().optional(),
     kind: z.enum(transactionKindValues),
     amount: z.coerce
       .number()

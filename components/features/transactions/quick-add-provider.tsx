@@ -10,6 +10,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
+import { logFailedMutationAction } from "@/lib/actions/activity";
+import { saveTransactionAction } from "@/lib/actions/transactions";
+import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
+import {
+  isTransientTransportError,
+  loadTransactionOutbox,
+  removeTransactionOutbox,
+  retryOnTransportError,
+  upsertTransactionOutbox,
+  type OutboxTransactionEntry,
+} from "@/lib/quick-add/outbox";
 import type {
   AccountRecord,
   ActivityEntityType,
@@ -19,6 +31,7 @@ import type {
   TransactionKind,
   TransactionRecord,
 } from "@/lib/types/finance";
+import type { SaveTransactionInput } from "@/lib/validation/transactions";
 
 export interface OptimisticTransactionEvent {
   type: "upsert_optimistic" | "commit" | "rollback" | "delete" | "restore";
@@ -121,6 +134,18 @@ export interface CategoryChangeRequest {
   customCategoryName?: string;
 }
 
+export interface SaveTransactionBackgroundInput {
+  payload: SaveTransactionInput;
+  tempId: string;
+  optimisticTx: TransactionRecord;
+  previousTransaction?: TransactionRecord;
+  activityKey: string;
+  /** Human-readable description used in retry/flush toasts (e.g. "expense ₹370.00 · fever medicine"). */
+  label: string;
+  /** Audit summary logged when saving fails (e.g. "Failed to add expense ₹370.00 · fever medicine"). */
+  failureSummary: string;
+}
+
 interface QuickAddContextValue {
   accounts: AccountRecord[];
   syncAccountsLocal: (nextAccounts: AccountRecord[]) => void;
@@ -168,6 +193,10 @@ interface QuickAddContextValue {
   isBusy: boolean;
   /** True while an optimistic write has not yet committed or rolled back. */
   hasPendingWrites: () => boolean;
+  /** Runs a transaction save with transport retries, outbox fallback, and Retry toast. */
+  saveTransactionInBackground: (
+    input: SaveTransactionBackgroundInput,
+  ) => Promise<void>;
 }
 
 /** Safety net: an optimistic write that never settles stops blocking after this. */
@@ -225,6 +254,7 @@ export function QuickAddProvider({
 
   const listenersRef = useRef(new Set<Listener>());
   const pendingWritesRef = useRef(new Map<string, number>());
+  const flushingOutboxRef = useRef(false);
 
   useEffect(() => {
     setAccounts(initialAccounts);
@@ -393,6 +423,254 @@ export function QuickAddProvider({
     return pendingWritesRef.current.size > 0;
   }, []);
 
+  const retryQueuedTransaction = useCallback(
+    async (outboxId: string): Promise<void> => {
+      const entry = loadTransactionOutbox().find((item) => item.id === outboxId);
+      if (!entry) return;
+
+      try {
+        const result = await retryOnTransportError(
+          () => saveTransactionAction(entry.payload),
+          { delaysMs: [400] },
+        );
+
+        if (!result.ok || !result.transaction) {
+          removeTransactionOutbox(entry.id);
+          const msg = result.error ?? "Could not save transaction.";
+          toast.error(`${msg} Removed from retry queue.`);
+          return;
+        }
+
+        removeTransactionOutbox(entry.id);
+        if (result.createdCategory) {
+          addCategoryLocal(result.createdCategory);
+        }
+        if (result.sharesError) {
+          toast.error(`Saved, but tagging people failed: ${result.sharesError}`);
+        }
+        emitTransactionEvent({
+          type: "commit",
+          transaction: result.transaction,
+        });
+        toast.success(`Saved ${entry.label}`);
+      } catch (err) {
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while saving.",
+        );
+        upsertTransactionOutbox({ ...entry, lastError: msg });
+        toast.error(
+          `${msg} Saved locally — tap Retry or it will sync when back online.`,
+          {
+            duration: 10_000,
+            action: {
+              label: "Retry",
+              onClick: () => {
+                void retryQueuedTransaction(entry.id);
+              },
+            },
+          },
+        );
+      }
+    },
+    [addCategoryLocal, emitTransactionEvent],
+  );
+
+  const flushTransactionOutbox = useCallback(async () => {
+    if (flushingOutboxRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    const entries = loadTransactionOutbox();
+    if (entries.length === 0) return;
+
+    flushingOutboxRef.current = true;
+    try {
+      let savedCount = 0;
+      let lastSavedLabel = "";
+
+      for (const entry of entries) {
+        try {
+          const result = await saveTransactionAction(entry.payload);
+          if (!result.ok || !result.transaction) {
+            removeTransactionOutbox(entry.id);
+            toast.error(
+              `${result.error ?? "Could not save queued transaction."} Removed from retry queue.`,
+            );
+            continue;
+          }
+
+          removeTransactionOutbox(entry.id);
+          if (result.createdCategory) {
+            addCategoryLocal(result.createdCategory);
+          }
+          emitTransactionEvent({
+            type: "commit",
+            transaction: result.transaction,
+          });
+          savedCount += 1;
+          lastSavedLabel = entry.label;
+        } catch (err) {
+          const msg = extractErrorReason(
+            err,
+            "Unexpected network or server failure while saving.",
+          );
+          upsertTransactionOutbox({ ...entry, lastError: msg });
+          if (isTransientTransportError(err)) {
+            break;
+          }
+        }
+      }
+
+      if (savedCount === 1) {
+        toast.success(`Saved queued ${lastSavedLabel}`);
+      } else if (savedCount > 1) {
+        toast.success(`Saved ${savedCount} queued transactions`);
+      }
+    } finally {
+      flushingOutboxRef.current = false;
+    }
+  }, [addCategoryLocal, emitTransactionEvent]);
+
+  useEffect(() => {
+    void flushTransactionOutbox();
+
+    const handleResume = () => {
+      if (document.visibilityState === "hidden") return;
+      void flushTransactionOutbox();
+    };
+
+    window.addEventListener("online", handleResume);
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
+    return () => {
+      window.removeEventListener("online", handleResume);
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
+    };
+  }, [flushTransactionOutbox]);
+
+  const saveTransactionInBackground = useCallback(
+    async ({
+      payload,
+      tempId,
+      optimisticTx,
+      previousTransaction,
+      activityKey,
+      label,
+      failureSummary,
+    }: SaveTransactionBackgroundInput) => {
+      const outboxId = payload.clientRequestId ?? payload.id ?? tempId;
+
+      try {
+        const result = await retryOnTransportError(() =>
+          saveTransactionAction(payload),
+        );
+
+        if (!result.ok || !result.transaction) {
+          removeTransactionOutbox(outboxId);
+          emitTransactionEvent({
+            type: "rollback",
+            tempId,
+            transaction: optimisticTx,
+            previousTransaction,
+          });
+          const msg = result.error ?? "Could not save transaction.";
+          resolveOptimisticActivity(activityKey, {
+            status: "failed",
+            errorMessage: msg,
+          });
+          toast.error(`${msg} Changes were reverted.`);
+          return;
+        }
+
+        removeTransactionOutbox(outboxId);
+        if (result.createdCategory) {
+          addCategoryLocal(result.createdCategory);
+        }
+        if (result.sharesError) {
+          toast.error(`Saved, but tagging people failed: ${result.sharesError}`);
+        }
+        emitTransactionEvent({
+          type: "commit",
+          tempId,
+          transaction: result.transaction,
+        });
+        resolveOptimisticActivity(activityKey, {
+          status: "succeeded",
+          entityId: result.transaction.id,
+        });
+      } catch (err) {
+        emitTransactionEvent({
+          type: "rollback",
+          tempId,
+          transaction: optimisticTx,
+          previousTransaction,
+        });
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while saving.",
+        );
+        const errorDetails = {
+          ...extractErrorDetails(err),
+          stage: "client_catch",
+        };
+        const isTransport = isTransientTransportError(err);
+
+        resolveOptimisticActivity(activityKey, {
+          status: "failed",
+          errorMessage: msg,
+          errorDetails,
+        });
+        void logFailedMutationAction({
+          entityType: "transaction",
+          entityId: payload.id ?? null,
+          summary: failureSummary,
+          errorMessage: msg,
+          details: {
+            amount: optimisticTx.amount,
+            kind: optimisticTx.kind,
+            occurred_on: optimisticTx.occurred_on,
+            ...(isTransport ? { queued_outbox: true } : {}),
+            ...errorDetails,
+          },
+        });
+
+        if (isTransport) {
+          const entry: OutboxTransactionEntry = {
+            id: outboxId,
+            payload,
+            label,
+            isEdit: Boolean(payload.id),
+            queuedAt: new Date().toISOString(),
+            lastError: msg,
+          };
+          upsertTransactionOutbox(entry);
+          toast.error(
+            `${msg} Saved locally — tap Retry or it will sync when back online.`,
+            {
+              duration: 10_000,
+              action: {
+                label: "Retry",
+                onClick: () => {
+                  void retryQueuedTransaction(outboxId);
+                },
+              },
+            },
+          );
+          return;
+        }
+
+        toast.error(`${msg} Changes were reverted.`);
+      }
+    },
+    [
+      addCategoryLocal,
+      emitTransactionEvent,
+      resolveOptimisticActivity,
+      retryQueuedTransaction,
+    ],
+  );
+
   const isBusy =
     isOpen ||
     isQuickExpenseOpen ||
@@ -433,6 +711,7 @@ export function QuickAddProvider({
       resolveOptimisticActivity,
       isBusy,
       hasPendingWrites,
+      saveTransactionInBackground,
     }),
     [
       accounts,
@@ -467,6 +746,7 @@ export function QuickAddProvider({
       resolveOptimisticActivity,
       isBusy,
       hasPendingWrites,
+      saveTransactionInBackground,
     ],
   );
 

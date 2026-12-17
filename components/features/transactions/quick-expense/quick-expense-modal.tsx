@@ -12,10 +12,7 @@ import {
 import { ArrowRight, Check, MessageCircle, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { PENDING_IMPORT_STORAGE_KEY } from "@/components/features/bank-import/bank-import-view";
-import { logFailedMutationAction } from "@/lib/actions/activity";
-import { saveTransactionAction } from "@/lib/actions/transactions";
 import { formatINR } from "@/lib/format/currency";
-import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
 import { resolveCategoryColor } from "@/lib/format/icons";
 import { parseBankAlerts } from "@/lib/parsers/bank-alert";
 import { describeDate, formatLocalISODate } from "@/lib/parsers/natural-date";
@@ -25,6 +22,7 @@ import {
   type ParsedQuickExpense,
 } from "@/lib/parsers/quick-expense";
 import { loadQuickAddMemory, recordQuickAddSave } from "@/lib/quick-add/memory";
+import { createClientRequestId } from "@/lib/quick-add/outbox";
 import type { TransactionRecord } from "@/lib/types/finance";
 import { cn } from "@/lib/utils";
 import { saveTransactionSchema } from "@/lib/validation/transactions";
@@ -96,10 +94,9 @@ function QuickExpenseForm({
   const {
     accounts,
     categories,
-    addCategoryLocal,
     emitTransactionEvent,
     pushOptimisticActivity,
-    resolveOptimisticActivity,
+    saveTransactionInBackground,
   } = useQuickAdd();
 
   const router = useRouter();
@@ -292,6 +289,7 @@ function QuickExpenseForm({
     }
 
     const payload = {
+      clientRequestId: createClientRequestId(),
       kind: "expense" as const,
       amount: effective.amount,
       occurredOn: effective.occurredOn,
@@ -360,55 +358,14 @@ function QuickExpenseForm({
       onDone();
     }
 
-    void (async () => {
-      try {
-        const result = await saveTransactionAction(validated.data);
-        if (!result.ok || !result.transaction) {
-          emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
-          const msg = result.error ?? "Could not save expense.";
-          resolveOptimisticActivity(activityKey, {
-            status: "failed",
-            errorMessage: msg,
-          });
-          toast.error(`${msg} Changes were reverted.`);
-          return;
-        }
-
-        emitTransactionEvent({ type: "commit", tempId, transaction: result.transaction });
-        if (result.createdCategory) addCategoryLocal(result.createdCategory);
-        resolveOptimisticActivity(activityKey, {
-          status: "succeeded",
-          entityId: result.transaction.id,
-        });
-      } catch (err) {
-        emitTransactionEvent({ type: "rollback", tempId, transaction: optimisticTx });
-        const msg = extractErrorReason(
-          err,
-          "Unexpected network or server failure while saving.",
-        );
-        const errorDetails = {
-          ...extractErrorDetails(err),
-          stage: "client_catch",
-        };
-        resolveOptimisticActivity(activityKey, {
-          status: "failed",
-          errorMessage: msg,
-          errorDetails,
-        });
-        void logFailedMutationAction({
-          entityType: "transaction",
-          summary: `Failed to add expense ${formatINR(optimisticTx.amount)} · ${label}`,
-          errorMessage: msg,
-          details: {
-            amount: optimisticTx.amount,
-            kind: "expense",
-            occurred_on: optimisticTx.occurred_on,
-            ...errorDetails,
-          },
-        });
-        toast.error(`${msg} Changes were reverted.`);
-      }
-    })();
+    void saveTransactionInBackground({
+      payload: validated.data,
+      tempId,
+      optimisticTx,
+      activityKey,
+      label: `expense ${formatINR(optimisticTx.amount)} · ${label}`,
+      failureSummary: `Failed to add expense ${formatINR(optimisticTx.amount)} · ${label}`,
+    });
   }
 
   function handleSubmit(e: FormEvent) {

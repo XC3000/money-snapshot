@@ -226,11 +226,51 @@ export async function saveTransactionAction(
       .insert({
         user_id: user.id,
         ...rowPayload,
+        ...(data.clientRequestId
+          ? { client_request_id: data.clientRequestId }
+          : {}),
       })
       .select(
         TRANSACTION_SELECT,
       )
       .single();
+
+    if (error?.code === "23505" && data.clientRequestId) {
+      const { data: existingByRequest } = await supabase
+        .from("transactions")
+        .select(TRANSACTION_SELECT)
+        .eq("user_id", user.id)
+        .eq("client_request_id", data.clientRequestId)
+        .maybeSingle();
+
+      if (existingByRequest) {
+        const existingTx = normalizeTransactionRow(existingByRequest);
+        let sharesError: string | undefined;
+        let finalTx = existingTx;
+        if (
+          (existingTx.shares?.length ?? 0) === 0 &&
+          (data.shares?.length ?? 0) > 0
+        ) {
+          const sharesResult = await applyTransactionShares(
+            supabase,
+            existingTx.id,
+            existingTx.kind,
+            data.shares,
+          );
+          sharesError = sharesResult.error;
+          if (sharesResult.shares) {
+            finalTx = { ...existingTx, shares: sharesResult.shares };
+          }
+        }
+        invalidateTransactionCaches(user.id, true);
+        return {
+          ok: true,
+          transaction: finalTx,
+          createdCategory,
+          sharesError,
+        };
+      }
+    }
 
     if (error || !inserted) {
       const errMsg = extractErrorReason(error, "Could not save transaction.");

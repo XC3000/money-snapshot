@@ -13,14 +13,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
-import { logFailedMutationAction } from "@/lib/actions/activity";
 import {
   deleteSettlementAction,
 } from "@/lib/actions/people";
-import { saveTransactionAction } from "@/lib/actions/transactions";
 import { getPersonShareBreakdown, returnedTotal } from "@/lib/analytics/spend";
 import { formatINR } from "@/lib/format/currency";
-import { extractErrorDetails, extractErrorReason } from "@/lib/format/error";
+import { createClientRequestId } from "@/lib/quick-add/outbox";
 import type {
   TransactionKind,
   TransactionRecord,
@@ -107,11 +105,10 @@ function TransactionForm({
     accounts,
     categories,
     people,
-    addCategoryLocal,
     emitTransactionEvent,
     requestDeleteTransaction,
     pushOptimisticActivity,
-    resolveOptimisticActivity,
+    saveTransactionInBackground,
   } = useQuickAdd();
   const { getCategoryBucket } = useBudgetSplit();
 
@@ -245,6 +242,7 @@ function TransactionForm({
 
     const payload = {
       id: editing?.id,
+      clientRequestId: editing ? undefined : createClientRequestId(),
       kind,
       amount: Number(amount),
       occurredOn: occurredOn || todayISO(),
@@ -352,76 +350,15 @@ function TransactionForm({
 
     onDone();
 
-    void (async () => {
-      try {
-        const result = await saveTransactionAction(parsed.data);
-        if (!result.ok || !result.transaction) {
-          emitTransactionEvent({
-            type: "rollback",
-            tempId,
-            transaction: optimisticTx,
-            previousTransaction,
-          });
-          const msg = result.error ?? "Could not save transaction.";
-          resolveOptimisticActivity(activityKey, {
-            status: "failed",
-            errorMessage: msg,
-          });
-          toast.error(`${msg} Changes were reverted.`);
-          return;
-        }
-
-        if (result.createdCategory) {
-          addCategoryLocal(result.createdCategory);
-        }
-        if (result.sharesError) {
-          toast.error(`Saved, but tagging people failed: ${result.sharesError}`);
-        }
-
-        emitTransactionEvent({
-          type: "commit",
-          tempId,
-          transaction: result.transaction,
-        });
-        resolveOptimisticActivity(activityKey, {
-          status: "succeeded",
-          entityId: result.transaction.id,
-        });
-      } catch (err) {
-        emitTransactionEvent({
-          type: "rollback",
-          tempId,
-          transaction: optimisticTx,
-          previousTransaction,
-        });
-        const msg = extractErrorReason(
-          err,
-          "Unexpected network or server failure while saving.",
-        );
-        const errorDetails = {
-          ...extractErrorDetails(err),
-          stage: "client_catch",
-        };
-        resolveOptimisticActivity(activityKey, {
-          status: "failed",
-          errorMessage: msg,
-          errorDetails,
-        });
-        void logFailedMutationAction({
-          entityType: "transaction",
-          entityId: editing?.id ?? null,
-          summary: `Failed to ${editing ? "update" : "add"} ${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
-          errorMessage: msg,
-          details: {
-            amount: optimisticTx.amount,
-            kind: optimisticTx.kind,
-            occurred_on: optimisticTx.occurred_on,
-            ...errorDetails,
-          },
-        });
-        toast.error(`${msg} Changes were reverted.`);
-      }
-    })();
+    void saveTransactionInBackground({
+      payload: parsed.data,
+      tempId,
+      optimisticTx,
+      previousTransaction,
+      activityKey,
+      label: `${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
+      failureSummary: `Failed to ${editing ? "update" : "add"} ${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
+    });
   }
 
   function handleDelete() {

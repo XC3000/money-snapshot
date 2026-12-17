@@ -1,7 +1,13 @@
 "use client";
 
+import { TRANSACTION_OUTBOX_STORAGE_KEY } from "@/lib/quick-add/outbox";
+
 /** Device-local keys that hold the signed-in user's data (payees, accounts, SMS text). */
-const LOCAL_KEYS = ["paisa.quickAdd.v1", "paisa_bank_import_hints_v1"];
+const LOCAL_KEYS = [
+  "paisa.quickAdd.v1",
+  "paisa_bank_import_hints_v1",
+  TRANSACTION_OUTBOX_STORAGE_KEY,
+];
 /** Cache Storage bucket the service worker uses for shared bank SMS. */
 const SHARE_CACHE = "paisa-share-target";
 
