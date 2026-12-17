@@ -1,3 +1,7 @@
+import type {
+  ActivityLogRecord,
+  TransactionKind,
+} from "@/lib/types/finance";
 import type { SaveTransactionInput } from "@/lib/validation/transactions";
 
 /**
@@ -190,6 +194,155 @@ export function removeTransactionOutbox(
   const next = loadTransactionOutbox(storage).filter((e) => e.id !== id);
   writeOutbox(next, storage);
   return next;
+}
+
+export type ActivityRetryPlan =
+  | {
+      mode: "direct";
+      payload: SaveTransactionInput;
+      label: string;
+      outboxId?: string;
+    }
+  | {
+      mode: "prefill";
+      kind: TransactionKind;
+      amount: number;
+      occurredOn?: string;
+      title?: string;
+    };
+
+function extractTitleFromSummary(summary: string): string | undefined {
+  const sepIndex = summary.indexOf(" · ");
+  if (sepIndex === -1) return undefined;
+  const tail = summary.slice(sepIndex + 3).trim();
+  return tail || undefined;
+}
+
+function formatSummaryLabel(summary: string): string {
+  return summary.replace(/^Failed to (?:add|update|tag people on)\s+/i, "").trim();
+}
+
+function isBasicSavePayload(value: unknown): value is SaveTransactionInput {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    (v.kind === "income" || v.kind === "expense" || v.kind === "transfer") &&
+    typeof v.amount === "number" &&
+    Number.isFinite(v.amount) &&
+    v.amount > 0 &&
+    typeof v.occurredOn === "string" &&
+    typeof v.accountId === "string"
+  );
+}
+
+/**
+ * Determines how a failed transaction entry in `activity_logs` can be retried:
+ * - `"direct"` when a full validated payload is stored in `details.retry_payload`
+ *   or matched in the local outbox by `client_request_id`.
+ * - `"prefill"` for legacy failed-add entries (`entity_id === null`) that only
+ *   recorded `amount`, `kind`, `occurred_on`, and `summary`.
+ */
+export function resolveActivityRetryPlan(
+  entry: Pick<ActivityLogRecord, "status" | "entity_type" | "entity_id" | "summary" | "details">,
+  outboxEntries: OutboxTransactionEntry[] = [],
+  parsePayload: (raw: unknown) => SaveTransactionInput | null = (raw) =>
+    isBasicSavePayload(raw) ? raw : null,
+): ActivityRetryPlan | null {
+  if (entry.status !== "failed" || entry.entity_type !== "transaction") {
+    return null;
+  }
+
+  const details = entry.details ?? {};
+  const clientRequestId =
+    typeof details.client_request_id === "string" && details.client_request_id
+      ? details.client_request_id
+      : undefined;
+
+  if (clientRequestId) {
+    const queued = outboxEntries.find((item) => item.id === clientRequestId);
+    if (queued) {
+      return {
+        mode: "direct",
+        payload: queued.payload,
+        label: queued.label,
+        outboxId: queued.id,
+      };
+    }
+  }
+
+  if (details.retry_payload) {
+    const parsed = parsePayload(details.retry_payload);
+    if (parsed) {
+      return {
+        mode: "direct",
+        payload: parsed,
+        label: formatSummaryLabel(entry.summary) || "transaction",
+        outboxId: parsed.clientRequestId ?? parsed.id,
+      };
+    }
+  }
+
+  // Legacy failed updates without retry_payload cannot safely reconstruct diffs.
+  if (entry.entity_id) return null;
+
+  const rawAmount =
+    typeof details.amount === "number" ? details.amount : Number(details.amount);
+  if (!Number.isFinite(rawAmount) || rawAmount <= 0) return null;
+
+  const kind: TransactionKind =
+    details.kind === "income" || details.kind === "transfer" || details.kind === "expense"
+      ? details.kind
+      : /\bincome\b/i.test(entry.summary)
+        ? "income"
+        : /\btransfer\b/i.test(entry.summary)
+          ? "transfer"
+          : "expense";
+
+  const occurredOn =
+    typeof details.occurred_on === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(details.occurred_on)
+      ? details.occurred_on
+      : undefined;
+
+  const title =
+    typeof details.title === "string" && details.title.trim()
+      ? details.title.trim()
+      : extractTitleFromSummary(entry.summary);
+
+  return {
+    mode: "prefill",
+    kind,
+    amount: rawAmount,
+    occurredOn,
+    title,
+  };
+}
+
+/**
+ * Returns true if a failed audit entry has already been retried and saved
+ * (either in this session or matched by `client_request_id` on a succeeded entry).
+ */
+export function isActivityEntryRetried(
+  entry: Pick<ActivityLogRecord, "id" | "status" | "details">,
+  allLogs: ReadonlyArray<Pick<ActivityLogRecord, "status" | "details">>,
+  localRetriedIds?: ReadonlySet<string>,
+): boolean {
+  if (entry.status !== "failed") return false;
+  if (localRetriedIds?.has(entry.id)) return true;
+
+  const clientRequestId =
+    typeof entry.details?.client_request_id === "string" &&
+    entry.details.client_request_id
+      ? entry.details.client_request_id
+      : null;
+
+  if (!clientRequestId) return false;
+
+  return allLogs.some(
+    (other) =>
+      other.status === "succeeded" &&
+      other.details?.client_request_id === clientRequestId,
+  );
 }
 
 export function clearTransactionOutbox(

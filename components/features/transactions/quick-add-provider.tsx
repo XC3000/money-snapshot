@@ -121,6 +121,17 @@ type Listener = (event: OptimisticTransactionEvent) => void;
 export interface QuickExpenseDefaults {
   /** Pre-selected date (yyyy-MM-dd), e.g. the day selected in Month view. */
   date?: string;
+  /** Optional prefilled quick-expense text (e.g. when retrying a failed audit entry). */
+  initialInput?: string;
+  /** Audit log entry ID being retried so it can be marked resolved on save. */
+  retryActivityId?: string;
+}
+
+export interface NewTransactionDefaults {
+  amount?: number;
+  title?: string;
+  occurredOn?: string;
+  retryActivityId?: string;
 }
 
 export interface DeleteTransactionRequest {
@@ -144,6 +155,8 @@ export interface SaveTransactionBackgroundInput {
   label: string;
   /** Audit summary logged when saving fails (e.g. "Failed to add expense ₹370.00 · fever medicine"). */
   failureSummary: string;
+  /** Optional failed audit entry ID being retried via prefilled form. */
+  retryActivityId?: string;
 }
 
 interface QuickAddContextValue {
@@ -154,12 +167,13 @@ interface QuickAddContextValue {
   people: PersonRecord[];
   upsertPersonLocal: (person: PersonRecord) => void;
   removePersonLocal: (personId: string) => void;
-  openNew: (defaultKind?: TransactionKind) => void;
+  openNew: (defaultKind?: TransactionKind, defaults?: NewTransactionDefaults) => void;
   openEdit: (tx: TransactionRecord) => void;
   close: () => void;
   isOpen: boolean;
   isQuickExpenseOpen: boolean;
   quickExpenseDefaults: QuickExpenseDefaults;
+  newTransactionDefaults: NewTransactionDefaults;
   openQuickExpense: (defaults?: QuickExpenseDefaults) => void;
   closeQuickExpense: () => void;
   editing: TransactionRecord | null;
@@ -197,6 +211,15 @@ interface QuickAddContextValue {
   saveTransactionInBackground: (
     input: SaveTransactionBackgroundInput,
   ) => Promise<void>;
+  /** Queued outbox entries waiting to sync (kept in sync with localStorage). */
+  outboxEntries: OutboxTransactionEntry[];
+  /** Failed audit log entry IDs that were retried and saved in this session. */
+  retriedActivityIds: string[];
+  /** Retries a failed transaction payload directly from the audit log. */
+  retryAuditTransaction: (
+    payload: SaveTransactionInput,
+    options?: { label?: string; outboxId?: string; retryActivityId?: string },
+  ) => Promise<boolean>;
 }
 
 /** Safety net: an optimistic write that never settles stops blocking after this. */
@@ -242,6 +265,8 @@ export function QuickAddProvider({
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
   const [quickExpenseDefaults, setQuickExpenseDefaults] =
     useState<QuickExpenseDefaults>({});
+  const [newTransactionDefaults, setNewTransactionDefaults] =
+    useState<NewTransactionDefaults>({});
   const [editing, setEditing] = useState<TransactionRecord | null>(null);
   const [defaultKind, setDefaultKind] = useState<TransactionKind>("expense");
   const [deleteRequest, setDeleteRequest] =
@@ -251,10 +276,21 @@ export function QuickAddProvider({
   const [activityEntries, setActivityEntries] = useState<ActivityLogRecord[]>(
     [],
   );
+  const [outboxEntries, setOutboxEntries] = useState<OutboxTransactionEntry[]>(
+    [],
+  );
+  const [retriedActivityIds, setRetriedActivityIds] = useState<string[]>([]);
 
   const listenersRef = useRef(new Set<Listener>());
   const pendingWritesRef = useRef(new Map<string, number>());
   const flushingOutboxRef = useRef(false);
+
+  const markActivityRetried = useCallback((activityId?: string) => {
+    if (!activityId) return;
+    setRetriedActivityIds((prev) =>
+      prev.includes(activityId) ? prev : [...prev, activityId],
+    );
+  }, []);
 
   useEffect(() => {
     setAccounts(initialAccounts);
@@ -264,29 +300,49 @@ export function QuickAddProvider({
     setCategories(initialCategories);
   }, [initialCategories]);
 
-  const openNew = useCallback((kind: TransactionKind = "expense") => {
-    setEditing(null);
-    setDefaultKind(kind);
-    setIsOpen(true);
-  }, []);
+  const openNew = useCallback(
+    (kind: TransactionKind = "expense", defaults?: NewTransactionDefaults) => {
+      setEditing(null);
+      setDefaultKind(kind);
+      setNewTransactionDefaults(defaults ?? {});
+      setIsOpen(true);
+    },
+    [],
+  );
 
   const openEdit = useCallback((tx: TransactionRecord) => {
     setEditing(tx);
     setDefaultKind(tx.kind);
+    setNewTransactionDefaults({});
     setIsOpen(true);
   }, []);
 
   const close = useCallback(() => {
     setIsOpen(false);
+    setNewTransactionDefaults({});
   }, []);
 
   const openQuickExpense = useCallback((defaults?: QuickExpenseDefaults) => {
     // Guard against being wired straight to onClick (receives an event).
-    const date =
-      defaults && typeof defaults === "object" && "date" in defaults
-        ? defaults.date
-        : undefined;
-    setQuickExpenseDefaults(date ? { date } : {});
+    const isDefaultsObject =
+      defaults &&
+      typeof defaults === "object" &&
+      ("date" in defaults ||
+        "initialInput" in defaults ||
+        "retryActivityId" in defaults);
+    setQuickExpenseDefaults(
+      isDefaultsObject
+        ? {
+            ...(defaults.date ? { date: defaults.date } : {}),
+            ...(defaults.initialInput
+              ? { initialInput: defaults.initialInput }
+              : {}),
+            ...(defaults.retryActivityId
+              ? { retryActivityId: defaults.retryActivityId }
+              : {}),
+          }
+        : {},
+    );
     setIsOpen(false);
     setIsQuickExpenseOpen(true);
   }, []);
@@ -435,13 +491,13 @@ export function QuickAddProvider({
         );
 
         if (!result.ok || !result.transaction) {
-          removeTransactionOutbox(entry.id);
+          setOutboxEntries(removeTransactionOutbox(entry.id));
           const msg = result.error ?? "Could not save transaction.";
           toast.error(`${msg} Removed from retry queue.`);
           return;
         }
 
-        removeTransactionOutbox(entry.id);
+        setOutboxEntries(removeTransactionOutbox(entry.id));
         if (result.createdCategory) {
           addCategoryLocal(result.createdCategory);
         }
@@ -458,7 +514,9 @@ export function QuickAddProvider({
           err,
           "Unexpected network or server failure while saving.",
         );
-        upsertTransactionOutbox({ ...entry, lastError: msg });
+        setOutboxEntries(
+          upsertTransactionOutbox({ ...entry, lastError: msg }),
+        );
         toast.error(
           `${msg} Saved locally — tap Retry or it will sync when back online.`,
           {
@@ -492,14 +550,14 @@ export function QuickAddProvider({
         try {
           const result = await saveTransactionAction(entry.payload);
           if (!result.ok || !result.transaction) {
-            removeTransactionOutbox(entry.id);
+            setOutboxEntries(removeTransactionOutbox(entry.id));
             toast.error(
               `${result.error ?? "Could not save queued transaction."} Removed from retry queue.`,
             );
             continue;
           }
 
-          removeTransactionOutbox(entry.id);
+          setOutboxEntries(removeTransactionOutbox(entry.id));
           if (result.createdCategory) {
             addCategoryLocal(result.createdCategory);
           }
@@ -514,7 +572,9 @@ export function QuickAddProvider({
             err,
             "Unexpected network or server failure while saving.",
           );
-          upsertTransactionOutbox({ ...entry, lastError: msg });
+          setOutboxEntries(
+            upsertTransactionOutbox({ ...entry, lastError: msg }),
+          );
           if (isTransientTransportError(err)) {
             break;
           }
@@ -532,6 +592,7 @@ export function QuickAddProvider({
   }, [addCategoryLocal, emitTransactionEvent]);
 
   useEffect(() => {
+    setOutboxEntries(loadTransactionOutbox());
     void flushTransactionOutbox();
 
     const handleResume = () => {
@@ -558,6 +619,7 @@ export function QuickAddProvider({
       activityKey,
       label,
       failureSummary,
+      retryActivityId,
     }: SaveTransactionBackgroundInput) => {
       const outboxId = payload.clientRequestId ?? payload.id ?? tempId;
 
@@ -567,7 +629,7 @@ export function QuickAddProvider({
         );
 
         if (!result.ok || !result.transaction) {
-          removeTransactionOutbox(outboxId);
+          setOutboxEntries(removeTransactionOutbox(outboxId));
           emitTransactionEvent({
             type: "rollback",
             tempId,
@@ -583,7 +645,8 @@ export function QuickAddProvider({
           return;
         }
 
-        removeTransactionOutbox(outboxId);
+        setOutboxEntries(removeTransactionOutbox(outboxId));
+        markActivityRetried(retryActivityId);
         if (result.createdCategory) {
           addCategoryLocal(result.createdCategory);
         }
@@ -630,6 +693,10 @@ export function QuickAddProvider({
             amount: optimisticTx.amount,
             kind: optimisticTx.kind,
             occurred_on: optimisticTx.occurred_on,
+            ...(payload.clientRequestId
+              ? { client_request_id: payload.clientRequestId }
+              : {}),
+            retry_payload: payload,
             ...(isTransport ? { queued_outbox: true } : {}),
             ...errorDetails,
           },
@@ -644,7 +711,7 @@ export function QuickAddProvider({
             queuedAt: new Date().toISOString(),
             lastError: msg,
           };
-          upsertTransactionOutbox(entry);
+          setOutboxEntries(upsertTransactionOutbox(entry));
           toast.error(
             `${msg} Saved locally — tap Retry or it will sync when back online.`,
             {
@@ -666,9 +733,58 @@ export function QuickAddProvider({
     [
       addCategoryLocal,
       emitTransactionEvent,
+      markActivityRetried,
       resolveOptimisticActivity,
       retryQueuedTransaction,
     ],
+  );
+
+  const retryAuditTransaction = useCallback(
+    async (
+      payload: SaveTransactionInput,
+      options?: { label?: string; outboxId?: string; retryActivityId?: string },
+    ): Promise<boolean> => {
+      const label = options?.label ?? "transaction";
+      try {
+        const result = await retryOnTransportError(
+          () => saveTransactionAction(payload),
+          { delaysMs: [400] },
+        );
+
+        if (!result.ok || !result.transaction) {
+          if (options?.outboxId) {
+            setOutboxEntries(removeTransactionOutbox(options.outboxId));
+          }
+          toast.error(result.error ?? "Could not save transaction.");
+          return false;
+        }
+
+        if (options?.outboxId) {
+          setOutboxEntries(removeTransactionOutbox(options.outboxId));
+        }
+        markActivityRetried(options?.retryActivityId);
+        if (result.createdCategory) {
+          addCategoryLocal(result.createdCategory);
+        }
+        if (result.sharesError) {
+          toast.error(`Saved, but tagging people failed: ${result.sharesError}`);
+        }
+        emitTransactionEvent({
+          type: "commit",
+          transaction: result.transaction,
+        });
+        toast.success(`Saved ${label}`);
+        return true;
+      } catch (err) {
+        const msg = extractErrorReason(
+          err,
+          "Unexpected network or server failure while retrying.",
+        );
+        toast.error(msg);
+        return false;
+      }
+    },
+    [addCategoryLocal, emitTransactionEvent, markActivityRetried],
   );
 
   const isBusy =
@@ -691,6 +807,7 @@ export function QuickAddProvider({
       isOpen,
       isQuickExpenseOpen,
       quickExpenseDefaults,
+      newTransactionDefaults,
       openQuickExpense,
       closeQuickExpense,
       editing,
@@ -712,6 +829,9 @@ export function QuickAddProvider({
       isBusy,
       hasPendingWrites,
       saveTransactionInBackground,
+      outboxEntries,
+      retriedActivityIds,
+      retryAuditTransaction,
     }),
     [
       accounts,
@@ -726,6 +846,7 @@ export function QuickAddProvider({
       isOpen,
       isQuickExpenseOpen,
       quickExpenseDefaults,
+      newTransactionDefaults,
       openQuickExpense,
       closeQuickExpense,
       editing,
@@ -747,6 +868,9 @@ export function QuickAddProvider({
       isBusy,
       hasPendingWrites,
       saveTransactionInBackground,
+      outboxEntries,
+      retriedActivityIds,
+      retryAuditTransaction,
     ],
   );
 

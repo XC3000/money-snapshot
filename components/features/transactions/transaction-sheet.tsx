@@ -53,7 +53,7 @@ import {
   PeopleSharePicker,
   type ShareDraft,
 } from "./people-share-picker";
-import { useQuickAdd } from "./quick-add-provider";
+import { useQuickAdd, type NewTransactionDefaults } from "./quick-add-provider";
 import { SPLIT_BUCKET_META } from "@/lib/analytics/budget-split";
 import { useBudgetSplit } from "@/components/features/budget-split/budget-split-provider";
 
@@ -73,16 +73,18 @@ function formatTimestampShort(iso: string) {
 }
 
 export function GlobalTransactionSheet() {
-  const { isOpen, close, editing, defaultKind } = useQuickAdd();
+  const { isOpen, close, editing, defaultKind, newTransactionDefaults } =
+    useQuickAdd();
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && close()}>
       <SheetContent open={isOpen} side="right" className="gap-0">
         {isOpen ? (
           <TransactionForm
-            key={editing?.id ?? `new-${defaultKind}`}
+            key={editing?.id ?? `new-${defaultKind}-${newTransactionDefaults.retryActivityId ?? ""}`}
             editing={editing}
             defaultKind={defaultKind}
+            defaults={newTransactionDefaults}
             onDone={close}
           />
         ) : null}
@@ -94,10 +96,12 @@ export function GlobalTransactionSheet() {
 function TransactionForm({
   editing,
   defaultKind,
+  defaults,
   onDone,
 }: {
   editing: TransactionRecord | null;
   defaultKind: TransactionKind;
+  defaults: NewTransactionDefaults;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -124,8 +128,16 @@ function TransactionForm({
   const [kind, setKind] = useState<TransactionKind>(
     editing?.kind ?? defaultKind,
   );
-  const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
-  const [occurredOn, setOccurredOn] = useState(editing?.occurred_on ?? "");
+  const [amount, setAmount] = useState(
+    editing
+      ? String(editing.amount)
+      : defaults.amount
+        ? String(defaults.amount)
+        : "",
+  );
+  const [occurredOn, setOccurredOn] = useState(
+    editing?.occurred_on ?? defaults.occurredOn ?? "",
+  );
   const [accountId, setAccountId] = useState(
     editing?.account_id ?? defaultAccount?.id ?? "",
   );
@@ -140,7 +152,7 @@ function TransactionForm({
     editing?.category_id ?? "",
   );
   const [customCategory, setCustomCategory] = useState("");
-  const [title, setTitle] = useState(editing?.title ?? "");
+  const [title, setTitle] = useState(editing?.title ?? defaults.title ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [shares, setShares] = useState<ShareDraft[]>(
     () =>
@@ -358,6 +370,7 @@ function TransactionForm({
       activityKey,
       label: `${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
       failureSummary: `Failed to ${editing ? "update" : "add"} ${kindLabel.toLowerCase()} ${formatINR(optimisticTx.amount)}${summaryLabel}`,
+      retryActivityId: defaults.retryActivityId,
     });
   }
 

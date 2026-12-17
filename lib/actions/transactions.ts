@@ -106,6 +106,10 @@ export async function saveTransactionAction(
             kind: data.kind,
             occurred_on: data.occurredOn,
             stage: "category_resolution",
+            ...(data.clientRequestId
+              ? { client_request_id: data.clientRequestId }
+              : {}),
+            retry_payload: data,
           },
         });
         return { ok: false, error: resolved.error };
@@ -153,6 +157,7 @@ export async function saveTransactionAction(
             kind: rowPayload.kind,
             occurred_on: rowPayload.occurred_on,
             stage: "db_update",
+            retry_payload: data,
           },
         });
         return {
@@ -287,6 +292,10 @@ export async function saveTransactionAction(
           kind: rowPayload.kind,
           occurred_on: rowPayload.occurred_on,
           stage: "db_insert",
+          ...(data.clientRequestId
+            ? { client_request_id: data.clientRequestId }
+            : {}),
+          retry_payload: data,
         },
       });
       return {
@@ -318,6 +327,9 @@ export async function saveTransactionAction(
         occurred_on: inserted.occurred_on,
         title: inserted.title,
         created_category: createdCategory?.name ?? null,
+        ...(data.clientRequestId
+          ? { client_request_id: data.clientRequestId }
+          : {}),
         ...(sharesResult.error ? { shares_error: sharesResult.error } : {}),
       },
     });
@@ -369,6 +381,10 @@ export async function saveTransactionAction(
         kind: data.kind,
         occurred_on: data.occurredOn,
         stage: "server_exception",
+        ...(data.clientRequestId
+          ? { client_request_id: data.clientRequestId }
+          : {}),
+        retry_payload: data,
       },
     });
     return { ok: false, error: errMsg };

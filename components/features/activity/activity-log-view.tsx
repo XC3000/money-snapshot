@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Archive,
@@ -9,6 +10,7 @@ import {
   FolderCog,
   Pencil,
   PlusCircle,
+  RefreshCw,
   RotateCcw,
   Search,
   Tag,
@@ -19,6 +21,11 @@ import { useQuickAdd } from "@/components/features/transactions/quick-add-provid
 import { Segmented } from "@/components/ui/fields";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import {
+  isActivityEntryRetried,
+  resolveActivityRetryPlan,
+} from "@/lib/quick-add/outbox";
+import { saveTransactionSchema } from "@/lib/validation/transactions";
 import type {
   ActivityEntityType,
   ActivityLogRecord,
@@ -216,10 +223,24 @@ export function ActivityLogView({
 }: {
   initialLogs: ActivityLogRecord[];
 }) {
-  const { activityEntries } = useQuickAdd();
+  const router = useRouter();
+  const {
+    activityEntries,
+    outboxEntries,
+    retriedActivityIds,
+    retryAuditTransaction,
+    openQuickExpense,
+    openNew,
+  } = useQuickAdd();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [entityFilter, setEntityFilter] = useState<EntityFilter>("all");
   const [query, setQuery] = useState("");
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  const retriedIdSet = useMemo(
+    () => new Set(retriedActivityIds),
+    [retriedActivityIds],
+  );
 
   const mergedLogs = useMemo(() => {
     const latestServerMs =
@@ -402,6 +423,55 @@ export function ActivityLogView({
               typeof entry.details?.occurred_on === "string"
                 ? entry.details.occurred_on
                 : null;
+            const alreadyRetried = isActivityEntryRetried(
+              entry,
+              mergedLogs,
+              retriedIdSet,
+            );
+            const retryPlan = alreadyRetried
+              ? null
+              : resolveActivityRetryPlan(entry, outboxEntries, (raw) => {
+                  const parsed = saveTransactionSchema.safeParse(raw);
+                  return parsed.success ? parsed.data : null;
+                });
+            const isRetrying = retryingId === entry.id;
+
+            async function handleRetry() {
+              if (!retryPlan || isRetrying) return;
+              if (retryPlan.mode === "direct") {
+                setRetryingId(entry.id);
+                try {
+                  const ok = await retryAuditTransaction(retryPlan.payload, {
+                    label: retryPlan.label,
+                    outboxId: retryPlan.outboxId,
+                    retryActivityId: entry.id,
+                  });
+                  if (ok) {
+                    router.refresh();
+                  }
+                } finally {
+                  setRetryingId((curr) => (curr === entry.id ? null : curr));
+                }
+                return;
+              }
+
+              if (retryPlan.kind === "expense") {
+                openQuickExpense({
+                  date: retryPlan.occurredOn,
+                  initialInput: retryPlan.title
+                    ? `${retryPlan.amount} ${retryPlan.title}`
+                    : String(retryPlan.amount),
+                  retryActivityId: entry.id,
+                });
+              } else {
+                openNew(retryPlan.kind, {
+                  amount: retryPlan.amount,
+                  title: retryPlan.title,
+                  occurredOn: retryPlan.occurredOn,
+                  retryActivityId: entry.id,
+                });
+              }
+            }
 
             return (
               <li
@@ -429,10 +499,17 @@ export function ActivityLogView({
                         Syncing…
                       </span>
                     ) : entry.status === "failed" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-semibold text-destructive">
-                        <AlertTriangle className="size-3" aria-hidden="true" />
-                        Failed · Reverted
-                      </span>
+                      alreadyRetried ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-income/12 px-2 py-0.5 text-[11px] font-medium text-income">
+                          <CheckCircle2 className="size-3" aria-hidden="true" />
+                          Retried · Saved
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                          <AlertTriangle className="size-3" aria-hidden="true" />
+                          Failed · Reverted
+                        </span>
+                      )
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-income/12 px-2 py-0.5 text-[11px] font-medium text-income">
                         <CheckCircle2 className="size-3" aria-hidden="true" />
@@ -463,27 +540,48 @@ export function ActivityLogView({
                     <div
                       role="note"
                       className={cn(
-                        "mt-2 rounded-lg px-2.5 py-1.5 text-xs",
+                        "mt-2 flex flex-wrap items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs",
                         failure.isPartialWarning
                           ? "bg-warn/10 text-gold-foreground dark:text-warn"
                           : "bg-destructive/10 text-destructive",
                       )}
                     >
-                      <p>
-                        <span className="font-semibold">
-                          {failure.isPartialWarning ? "Warning:" : "Reason:"}
-                        </span>{" "}
-                        {failure.reason}
-                      </p>
-                      {failure.meta.length > 0 ? (
-                        <p className="mt-0.5 text-[11px] opacity-80">
-                          {failure.meta.join(" · ")}
+                      <div className="min-w-0 flex-1">
+                        <p>
+                          <span className="font-semibold">
+                            {failure.isPartialWarning ? "Warning:" : "Reason:"}
+                          </span>{" "}
+                          {failure.reason}
                         </p>
-                      ) : null}
-                      {failure.isLegacyGeneric ? (
-                        <p className="mt-0.5 text-[11px] opacity-80">
-                          Older entry captured before detailed error reasons were recorded.
-                        </p>
+                        {failure.meta.length > 0 ? (
+                          <p className="mt-0.5 text-[11px] opacity-80">
+                            {failure.meta.join(" · ")}
+                          </p>
+                        ) : null}
+                        {failure.isLegacyGeneric ? (
+                          <p className="mt-0.5 text-[11px] opacity-80">
+                            Older entry captured before detailed error reasons were recorded.
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {retryPlan ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRetry()}
+                          disabled={isRetrying}
+                          className="press inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-destructive/25 bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-xs transition-colors hover:bg-muted disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={cn("size-3", isRetrying && "animate-spin")}
+                            aria-hidden="true"
+                          />
+                          {isRetrying
+                            ? "Retrying…"
+                            : retryPlan.mode === "direct"
+                              ? "Retry"
+                              : "Review & retry"}
+                        </button>
                       ) : null}
                     </div>
                   ) : null}

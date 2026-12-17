@@ -101,7 +101,7 @@ function QuickExpenseForm({
 
   const router = useRouter();
   const inputRef = useRef<SmartInputHandle>(null);
-  const [rawInput, setRawInput] = useState("");
+  const [rawInput, setRawInput] = useState(defaults.initialInput ?? "");
   const [pastedThread, setPastedThread] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<QuickExpenseOverrides>({});
   const [descriptionOpen, setDescriptionOpen] = useState(false);
@@ -365,6 +365,7 @@ function QuickExpenseForm({
       activityKey,
       label: `expense ${formatINR(optimisticTx.amount)} · ${label}`,
       failureSummary: `Failed to add expense ${formatINR(optimisticTx.amount)} · ${label}`,
+      retryActivityId: defaults.retryActivityId,
     });
   }
 
